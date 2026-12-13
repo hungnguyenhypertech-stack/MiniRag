@@ -196,7 +196,8 @@ def page_01_minimal_rag():
 
     # ---------- Bước 6: generate ----------
     # Dựng prompt giống hệt step01.generate, để xem được trước khi gửi.
-    context = "\n\n".join(f"[source: {c.metadata['source']}]\n{c.page_content}" for c in found)
+    context = "\n\n".join(f"[source: {c.metadata['source']}]\n{step01.escape_tags(c.page_content)}"
+                          for c in found)
     human_message = f"<context>\n{context}\n</context>\n\nQuestion: {question}"
 
     with st.expander(f"6a · PROMPT gửi tới {provider} ({model})"):

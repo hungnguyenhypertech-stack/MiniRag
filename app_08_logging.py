@@ -76,7 +76,7 @@ FAILURE_POINTS = [
      "Chunk đúng có trong span bm25 / vector / rrf nhưng không có trong top k của span rerank."),
     ("FP3 Not in Context", "Ghép context",
      "Chunk đúng đã được tìm thấy nhưng bị loại khi ghép prompt, ví dụ do vượt giới hạn độ dài.",
-     "Chunk đúng nằm trong top k nhưng có tên trong danh sách dropped của span context."),
+     "Chunk đúng nằm trong top k nhưng có tên trong danh sách dropped_chunks của span context."),
     ("FP4 Not Extracted", "Generate",
      "Câu trả lời nằm ngay trong context nhưng model không lấy ra được, thường vì context nhiều nhiễu.",
      "Span context có chunk đúng, nhưng span generate trả lời \"không có thông tin\" hoặc trả lời sai."),
@@ -125,8 +125,9 @@ QUESTION_SETS = {
 }
 
 # Nội dung icon ? riêng của trang bonus.
-HELP_BUDGET = ("Tổng số ký tự tối đa của các chunk được ghép vào prompt. Chunk được thêm lần lượt theo hạng, "
-               "chunk nào làm vượt giới hạn thì bị bỏ.\n\nHạ con số này xuống (ví dụ 1500) để tự tạo ra lỗi "
+HELP_BUDGET = ("Tổng số ký tự tối đa của các chunk được ghép vào prompt. Chunk được thêm lần lượt theo hạng. "
+               "Tới chunk đầu tiên làm vượt giới hạn thì dừng: chunk đó và mọi chunk sau nó bị bỏ "
+               "(hàm rag_lib.build_context).\n\nHạ con số này xuống (ví dụ 1500) để tự tạo ra lỗi "
                "FP3 Not in Context rồi xem trace ghi lại lỗi đó ra sao.")
 HELP_USE_LLM = ("Tắt: trace dừng ở tầng context, chạy nhanh và không tốn gì.\n\nBật: gọi LLM thật, trace có thêm "
                 "span generate (model, token, thời gian, câu trả lời). Nếu gọi lỗi, ví dụ Ollama chưa chạy, "
@@ -173,16 +174,15 @@ def run_traced(question: str, expected: str, cfg: dict, store, index, reranker, 
         top = [row["doc"] for row in fused[:cfg["k"]]]
 
     with tracer.span("context", budget_chars=cfg["budget"]) as out:
-        kept, dropped, used = [], [], 0
-        for rank, doc in enumerate(top, 1):
-            if used + len(doc.page_content) <= cfg["budget"]:
-                kept.append(doc)
-                used += len(doc.page_content)
-            else:
-                dropped.append(chunk_ref(doc, rank, None, expected))
+        # count_tokens=len: ở trang này giới hạn tính bằng ký tự, để dễ thử tay.
+        kept, dropped, used = rag_lib.build_context(top, cfg["budget"], count_tokens=len)
         out["kept"] = [chunk_ref(d, r, None, expected) for r, d in enumerate(kept, 1)]
-        out["dropped"] = dropped
+        out["dropped_chunks"] = [chunk_ref(d, r, None, expected)
+                                 for r, d in enumerate(dropped, len(kept) + 1)]
         out["chars"] = used
+        if dropped:
+            rag_trace.logger.warning("trace=%s context: bỏ %d chunk vì vượt %d ký tự",
+                                     tracer.trace["trace_id"], len(dropped), cfg["budget"])
 
     if cfg["use_llm"]:
         try:
@@ -191,6 +191,16 @@ def run_traced(question: str, expected: str, cfg: dict, store, index, reranker, 
                 out["answer"] = llm["raw"]
                 out["tokens_in"] = llm["tokens_in"]
                 out["tokens_out"] = llm["tokens_out"]
+                # Ollama: số token thật sự đã đọc, và num_ctx. Hai số gần nhau là dấu hiệu prompt bị cắt.
+                out["prompt_tokens"] = llm["prompt_tokens"]
+                out["num_ctx"] = llm["num_ctx"]
+                out["near_num_ctx"] = llm["near_limit"]
+                # Chunk bị bỏ thêm ở bước này cho vừa num_ctx (ngoài giới hạn ký tự ở span context).
+                out["dropped_chunks"] = [chunk_ref(d, None, None, expected) for d in llm["dropped_chunks"]]
+                if llm["near_limit"] or llm["dropped_chunks"]:
+                    rag_trace.logger.warning("trace=%s generate: prompt %s token, num_ctx=%s, bỏ %d chunk",
+                                             tracer.trace["trace_id"], llm["prompt_tokens"], llm["num_ctx"],
+                                             len(llm["dropped_chunks"]))
         except Exception:
             pass  # span "generate" đã ghi lỗi; trang vẫn hiện trace để bạn thấy lỗi nằm ở đâu
 
@@ -374,6 +384,14 @@ def show_trace(trace: dict, key: str):
     if gen and gen["status"] == "ok":
         st.markdown("##### Câu trả lời của LLM")
         st.markdown(gen["outputs"]["answer"])
+        outputs = gen["outputs"]
+        if outputs.get("dropped_chunks"):
+            st.warning(f"Đã bỏ {len(outputs['dropped_chunks'])} chunk xếp cuối để prompt vừa "
+                       f"num_ctx={outputs.get('num_ctx')} của Ollama.")
+        if outputs.get("near_num_ctx"):
+            st.warning(f"Ollama đã đọc {outputs.get('prompt_tokens')} token, gần chạm num_ctx="
+                       f"{outputs.get('num_ctx')}. Phần đầu prompt có thể đã bị cắt. "
+                       "Tăng ANSWER_NUM_CTX trong .env.")
 
     st.markdown("##### Timeline: tầng nào tốn thời gian")
     timeline_chart(trace, key)
