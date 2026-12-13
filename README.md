@@ -1,0 +1,270 @@
+# MiniRag: learn RAG step by step
+
+A hands-on course that builds a Retrieval-Augmented Generation (RAG) pipeline one best practice at a time: chunking, hybrid search, reranking, citations, evaluation and an agentic RAG graph. Each step is a page in a **Streamlit web app** (the UI is in Vietnamese) and also a short Python script you can run in the terminal.
+
+- **Knowledge base:** Vietnamese math lessons in `data/cognition-compendium/` (matrices, calculus, statistics, probability), saved as HTML.
+- **LLM:** a local model through **Ollama** (free, the default) or **Claude** through the Anthropic API.
+- **Embeddings and reranking:** free local models from Hugging Face, downloaded on first use.
+- **Vector database:** **Qdrant**, either in Docker or in local file mode when no server is running.
+
+If Python is new to you, read [PYTHON_PRIMER.md](PYTHON_PRIMER.md) first.
+
+---
+
+## 1. Requirements
+
+| Item | Needed for | Notes |
+|---|---|---|
+| **Python 3.12 or newer** | everything | Tested on 3.12. The code uses f-string syntax that older versions reject, and macOS ships 3.9. Install with `brew install python@3.12` or from python.org. |
+| **About 5 GB of free disk space** | Python packages and models | PyTorch alone is about 2 GB. The models are downloaded once into `~/.cache/huggingface`. |
+| **Internet access on first run** | installing packages, downloading models | You can run offline after that. |
+| **Ollama** (https://ollama.com) | the default LLM | Not needed if you use Claude. A machine with 16 GB of RAM or more is recommended for `gemma4`. |
+| **Anthropic API key** | only if `LLM_PROVIDER=anthropic` | Create one at https://console.anthropic.com. |
+| **Docker** | optional, Qdrant server and dashboard | Without it, the app stores vectors in `qdrant_local/`. |
+
+---
+
+## 2. Install (about 10 minutes)
+
+Run these from the project folder.
+
+**macOS / Linux**
+
+```bash
+python3.12 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install --upgrade pip && pip install -r requirements.txt
+```
+
+```bash
+cp .env.example .env
+```
+
+**Windows (PowerShell)**
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install --upgrade pip
+pip install -r requirements.txt
+copy .env.example .env
+```
+
+### Configure `.env`
+
+Open `.env` in an editor. The defaults work as they are if you use Ollama.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `ollama` | `ollama` (local, free) or `anthropic` (Claude). You can also switch on most pages in the app. |
+| `OLLAMA_MODEL` | `gemma4` | The exact name shown by `ollama list`. |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Change this if Ollama runs on another machine. |
+| `ANTHROPIC_API_KEY` | (empty) | Required only for `anthropic`. |
+| `RAG_CLAUDE_MODEL` | `claude-opus-5-5` | The Claude model used by every step. |
+| `RAG_CLAUDE_EFFORT` | `low` | Claude effort level: `low`, `medium` or `high`. |
+| `EMBEDDING_MODEL` | `intfloat/multilingual-e5-small` | Local embedding model that handles both Vietnamese and English. |
+| `QDRANT_URL` | `http://localhost:6333` | The Qdrant server address. |
+| `CONTEXT_NUM_CTX` | `16384` | Ollama context window for contextual chunking on page 02. |
+
+Keep your API key in `.env` only. `.gitignore` already excludes the file, so don't commit it or send it to anyone.
+
+### Set up the LLM (Ollama, the default)
+
+```bash
+ollama pull gemma4
+```
+
+Ollama runs in the background after you install it. Check that it's up with `ollama list`.
+
+### Start Qdrant (optional)
+
+```bash
+docker run -d --name qdrant --restart unless-stopped -p 6333:6333 -p 6334:6334 -v "$(pwd)/qdrant_storage:/qdrant/storage" qdrant/qdrant
+```
+
+After the first time, start it with `docker start qdrant`. The dashboard is at http://localhost:6333/dashboard. If no Qdrant server is reachable, the app switches to local mode on its own and saves vectors in `qdrant_local/`.
+
+---
+
+## 3. Run
+
+### The web app (main way to use the course)
+
+```bash
+streamlit run app.py
+```
+
+Open http://localhost:8501 and pick a step in the sidebar.
+
+| Page | File | What it teaches | Calls the LLM? |
+|---|---|---|---|
+| 01 Minimal RAG | `app.py` (uses `01_minimal_rag.py`) | The whole pipeline: load, chunk, embed, store, retrieve, generate | Yes |
+| 02 Chunking | `app_02_chunking.py` | Chunking strategies compared on a golden set, plus contextual chunking | Only for contextual chunking |
+| 03 Hybrid search | `app_03_hybrid.py` | BM25 + vector search fused with RRF | No |
+| 04 Reranking | `app_04_reranking.py` | Two-stage retrieval with a cross-encoder | No |
+| 05 Citations | `app_05_citations.py` | Answers with numbered, checked sources | Yes |
+| 06 Evaluation | `app_06_evaluation.py` | Retrieval metrics + LLM-as-judge, runs saved and compared | Yes |
+| 07 Agentic RAG | `app_07_agentic.py` | A LangGraph agent that routes, searches, grades and rewrites | Yes |
+| 08 Bonus: logging and traces | `app_08_logging.py`, `rag_trace.py` | Tracing every step to `logs/traces.jsonl` and finding the step that lost the evidence | Optional (a switch on the page) |
+| 09 Bonus: data types | `app_09_data_types.py` | Detecting and parsing PDF, Word, Excel/CSV, images, audio and zip files | No |
+| 10 Bonus: RAG challenges | `app_10_challenges.py` | Common failure points, a symptom-based diagnosis and a production checklist | No |
+
+**First run:** the first page you open downloads the embedding model, and page 04 downloads the reranker, roughly 0.5 to 2 GB in total. The app then embeds `data/` and stores the vectors in Qdrant. Later runs reuse them, so they start much faster.
+
+### The terminal scripts
+
+These are the same ideas without a UI. They're useful for reading the code top to bottom.
+
+```bash
+python 01_minimal_rag.py "MAP khác MLE ở điểm nào?"
+```
+
+| Script | Topic | Needs |
+|---|---|---|
+| `01_minimal_rag.py` | Minimal pipeline | The LLM set in `.env` |
+| `02_chunking.py` | Chunking compared on `golden_set_vi.json` | Nothing extra |
+| `03_hybrid_search.py` | Hybrid search | Nothing extra |
+| `04_reranking.py` | Reranking | Nothing extra |
+| `05_citations.py` | Citations API | `ANTHROPIC_API_KEY` |
+| `06_evaluation.py` | Evaluation with Claude as judge (about 26 calls) | `ANTHROPIC_API_KEY` |
+| `07_agentic_rag.py` | Agentic RAG with LangGraph | `ANTHROPIC_API_KEY` |
+
+Shared code lives in `rag_lib.py`, in sections numbered like the steps.
+
+---
+
+## 4. Deploy to a server
+
+The app is a training tool for a small group. It has **no login**, and some buttons change data on the server: page 02 can reset the vector database and page 08 can delete the trace log. Run it inside your company network or behind a VPN or reverse proxy with authentication. **Don't expose it directly to the internet.**
+
+The steps below assume a Linux VM (Ubuntu 22.04 or newer) with 16 GB of RAM or more, or a GPU, if Ollama runs on the same machine.
+
+**1. Copy the project and install** (see section 2):
+
+```bash
+sudo mkdir -p /opt/minirag && sudo chown "$USER" /opt/minirag
+```
+
+```bash
+cd /opt/minirag && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+```bash
+cp .env.example .env && chmod 600 .env
+```
+
+**2. Start the backing services:**
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh && ollama pull gemma4
+```
+
+```bash
+docker run -d --name qdrant --restart unless-stopped -p 127.0.0.1:6333:6333 -v /opt/minirag/qdrant_storage:/qdrant/storage qdrant/qdrant
+```
+
+Binding Qdrant to `127.0.0.1` keeps it reachable only from the server itself.
+
+**3. Run Streamlit as a service.** Create `/etc/systemd/system/minirag.service`, replacing `minirag` in `User=` with the account that owns `/opt/minirag`:
+
+```ini
+[Unit]
+Description=MiniRag Streamlit app
+After=network-online.target docker.service
+
+[Service]
+User=minirag
+WorkingDirectory=/opt/minirag
+ExecStart=/opt/minirag/.venv/bin/streamlit run app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now minirag
+```
+
+Check the logs with `journalctl -u minirag -f`.
+
+**4. Put a reverse proxy in front** (nginx, Caddy or your company gateway) to handle HTTPS and login, and forward traffic to `127.0.0.1:8501`. Streamlit uses WebSockets, so the proxy must pass the `Upgrade` and `Connection` headers. With nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8501;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 86400;
+}
+```
+
+**5. Warm up.** Open each page once after deploying, so the models download and the vectors are built before learners arrive.
+
+**Updating:** copy the new files over, keep `.env`, then run `.venv/bin/pip install -r requirements.txt` and `sudo systemctl restart minirag`.
+
+**Using Claude instead of Ollama:** set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`. You can then skip Ollama, and the server only needs about 4 GB of RAM.
+
+---
+
+## 5. Files the app creates
+
+All of these are listed in `.gitignore`. You can delete any of them, and the app rebuilds it when needed.
+
+| Path | Created by | Contents |
+|---|---|---|
+| `.venv/` | install step | Python packages |
+| `qdrant_storage/` | Qdrant Docker container | Vector database (server mode) |
+| `qdrant_local/` | app, when no Qdrant server runs | Vector database (local mode) |
+| `context_cache.json` | page 02, contextual chunking | Context written by the LLM for each chunk. Rebuilding it takes many LLM calls, so keep it if you can. |
+| `eval_runs/` | pages 06 and 07 | Saved evaluation runs (JSON + CSV) |
+| `logs/traces.jsonl` | page 08 | One JSON trace per question |
+| `eval_results.json` | `06_evaluation.py` | Results of the terminal evaluation |
+
+---
+
+## 6. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `No matching distribution found for anthropic>=...` | Your Python is too old (often macOS's built-in 3.9). Recreate `.venv` with Python 3.12 or newer. |
+| `SyntaxError: f-string expression part cannot include a backslash` | Python older than 3.12. Recreate `.venv` with Python 3.12 or newer. |
+| `ModuleNotFoundError` | Activate `.venv` and run `pip install -r requirements.txt` again. |
+| `Connection refused` to `localhost:11434` | Ollama isn't running. Start the Ollama app or run `ollama serve`. |
+| `model "gemma4" not found` | Run `ollama pull gemma4`, or set `OLLAMA_MODEL` to a name from `ollama list`. |
+| Authentication error from Anthropic | Check that `.env` sits next to `app.py` and contains `ANTHROPIC_API_KEY=...`. |
+| App shows "Qdrant local mode" | No Qdrant server at `QDRANT_URL`. That's fine; run `docker start qdrant` if you want the server and dashboard. |
+| Model download hangs | The first run needs access to huggingface.co. Behind a proxy, set `HTTPS_PROXY`. |
+| The first question is slow | Models load and documents are embedded once. Later questions are fast. |
+| Port 8501 already in use | `streamlit run app.py --server.port 8502` |
+
+---
+
+## 7. Project structure
+
+```
+MiniRag/
+├── README.md                 this guide
+├── PYTHON_PRIMER.md          the Python syntax used in the code
+├── requirements.txt          Python packages
+├── .env.example              settings template (copy to .env)
+├── data/                     knowledge base: Vietnamese math lessons (HTML)
+├── app.py                    Streamlit entry point, page 01 and the sidebar menu
+├── app_02_ … app_10_*.py     pages 02 to 10
+├── 01_ … 07_*.py             terminal versions of steps 01 to 07
+├── rag_lib.py                shared building blocks (loading, chunking, search, metrics)
+├── vector_db.py              Qdrant storage (server or local mode)
+├── rag_trace.py              tracing used by page 08
+├── pipeline_diagram.py       pipeline diagram at the top of each page
+├── ui_help.py                help text and glossary shown in the app
+├── context_cache.json        cached LLM context for contextual chunking
+└── golden_set*.json          evaluation questions with evidence and reference answers
+```

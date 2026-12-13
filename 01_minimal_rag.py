@@ -1,0 +1,182 @@
+"""
+Step 1: the smallest complete RAG pipeline.
+
+    load -> chunk -> embed -> store -> retrieve -> generate
+
+Everything is in this one file on purpose, so you can read the whole flow top
+to bottom. Run it with:
+
+    python 01_minimal_rag.py
+    python 01_minimal_rag.py "Phân kỳ KL có đối xứng không?"
+"""
+
+import html
+import os
+import re
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+from langchain_anthropic import ChatAnthropic
+from langchain_core.documents import Document
+from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_ollama import ChatOllama
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+# Read .env from this folder, even if you start Python from somewhere else.
+load_dotenv(Path(__file__).parent / ".env")
+
+# Which LLM writes the answer. Set these in .env (see .env.example):
+#   LLM_PROVIDER=ollama     -> a model running locally in Ollama (free, no key)
+#   LLM_PROVIDER=anthropic  -> Claude (needs ANTHROPIC_API_KEY)
+# os.getenv("NAME", "default") reads a setting, or uses the default if unset.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma4")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+CLAUDE_MODEL = os.getenv("RAG_CLAUDE_MODEL", "claude-opus-5-5")
+
+# The embedding model turns text into vectors (step 3).
+# multilingual-e5-small understands Vietnamese and English (~470 MB download).
+# For English-only data, BAAI/bge-small-en-v1.5 is smaller (~130 MB).
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
+
+DATA_DIR = Path(__file__).parent / "data"
+
+
+# --- 1. LOAD ---------------------------------------------------------------
+# Read every supported file in data/ AND its subfolders into a Document
+# (text + metadata). Add new files to data/ and they are picked up here.
+SUPPORTED_TYPES = {".md", ".txt", ".html", ".htm"}
+
+
+def heading_to_markdown(match) -> str:
+    """Used by html_to_text: <h2>Title</h2> becomes a line "## Title"."""
+    level = int(match.group(1))                       # 1, 2 or 3
+    title = re.sub(r"<[^>]+>", " ", match.group(2))   # drop tags inside the heading
+    title = " ".join(title.split())                   # squeeze spaces and new lines
+    return "\n" + "#" * level + " " + title + "\n"
+
+
+def html_to_text(raw: str) -> str:
+    """Turn an HTML page into plain text that is worth embedding."""
+    # Drop parts that are not content: code, styling, pictures, the side menu.
+    raw = re.sub(r"(?is)<(script|style|svg|nav|head)\b.*?</\1>", " ", raw)
+    # Turn <h1>/<h2>/<h3> into Markdown headings ("# ", "## ", "### "), so the
+    # heading-aware chunker in step 02 can find the sections of a lesson page.
+    raw = re.sub(r"(?is)<h([1-3])\b[^>]*>(.*?)</h\1>", heading_to_markdown, raw)
+    # Keep paragraph and heading breaks, so the chunker can split on them.
+    raw = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h[1-6]|tr|section|pre)>", "\n", raw)
+    raw = re.sub(r"<[^>]+>", " ", raw)   # remove every remaining tag
+    text = html.unescape(raw)            # &amp; -> &, &lt; -> <, ...
+    text = re.sub(r"[ \t]+", " ", text)  # squeeze runs of spaces
+    text = re.sub(r"\s*\n\s*", "\n", text)  # squeeze blank lines
+    return text.strip()
+
+
+def load_documents() -> list[Document]:
+    docs = []
+    # rglob("*") walks data/ and every folder inside it.
+    for path in sorted(DATA_DIR.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in SUPPORTED_TYPES:
+            continue  # skip folders, .DS_Store, images, ...
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if path.suffix.lower() in {".html", ".htm"}:
+            text = html_to_text(text)
+        # The source label is the path inside data/, e.g. "chapter 01/intro.html",
+        # so you can see which subfolder a retrieved chunk came from.
+        source = path.relative_to(DATA_DIR).as_posix()
+        docs.append(Document(page_content=text, metadata={"source": source}))
+    return docs
+
+
+# --- 2. CHUNK --------------------------------------------------------------
+# Embeddings work best on focused passages, and we only want to send Claude
+# the relevant parts, so we cut documents into chunks of ~800 characters.
+def chunk_documents(docs: list[Document]) -> list[Document]:
+    splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=100)
+    return splitter.split_documents(docs)  # metadata is copied to every chunk
+
+
+# --- 3 + 4. EMBED and STORE -------------------------------------------------
+# An embedding model turns text into a vector (a list of numbers) so that
+# texts with similar meaning end up close together. The vector store keeps
+# (vector, chunk) pairs and can find the nearest ones to a query vector.
+def get_embeddings(model_name: str = EMBEDDING_MODEL) -> HuggingFaceEmbeddings:
+    """Load the embedding model. It runs locally and is free (downloaded once)."""
+    if "e5" in model_name:
+        # E5 models were trained with these labels in front of the text.
+        return HuggingFaceEmbeddings(
+            model_name=model_name,
+            encode_kwargs={"normalize_embeddings": True, "prompt": "passage: "},
+            query_encode_kwargs={"normalize_embeddings": True, "prompt": "query: "},
+        )
+    return HuggingFaceEmbeddings(model_name=model_name,
+                                 encode_kwargs={"normalize_embeddings": True})
+
+
+def build_index(chunks: list[Document], model_name: str = EMBEDDING_MODEL) -> InMemoryVectorStore:
+    embeddings = get_embeddings(model_name)
+    store = InMemoryVectorStore(embedding=embeddings)
+    store.add_documents(chunks)  # embeds every chunk and stores it
+    return store
+
+
+# --- 5. RETRIEVE -----------------------------------------------------------
+def retrieve(store: InMemoryVectorStore, question: str, k: int = 4) -> list[Document]:
+    return store.similarity_search(question, k=k)
+
+
+# --- 6. GENERATE -----------------------------------------------------------
+# Triple-quoted strings can span several lines.
+SYSTEM_PROMPT = """You are a helpful assistant that answers questions about the user's documents.
+Answer the question using only the information inside the <context> tags.
+Reply in the same language as the question.
+If the context does not contain the answer, say you don't know. Do not guess."""
+
+
+def get_llm(provider: str = LLM_PROVIDER, model: str | None = None):
+    """Return a chat model. Both kinds have the same .invoke() method,
+    so the rest of the code doesn't care which one it gets."""
+    if provider == "ollama":
+        # Talks to the Ollama app on your computer. No API key needed.
+        return ChatOllama(model=model or OLLAMA_MODEL, base_url=OLLAMA_BASE_URL)
+    return ChatAnthropic(model=model or CLAUDE_MODEL, max_tokens=4096, effort="low")
+
+
+def generate(question: str, chunks: list[Document]) -> str:
+    # Join the chunks into one block of text, labelling each with its source file.
+    context = "\n\n".join(
+        f"[source: {c.metadata['source']}]\n{c.page_content}" for c in chunks
+    )
+    llm = get_llm()
+    # A list of (role, text) pairs is the simplest way to send messages.
+    response = llm.invoke([
+        ("system", SYSTEM_PROMPT),
+        ("human", f"<context>\n{context}\n</context>\n\nQuestion: {question}"),
+    ])
+    # .text gives just the answer text (skipping any thinking blocks).
+    return response.text
+
+
+# --- Put it together --------------------------------------------------------
+# This block only runs when you execute the file directly
+# (not when another file imports it).
+if __name__ == "__main__":
+    # sys.argv is the list of command-line words; [0] is the script name.
+    question = sys.argv[1] if len(sys.argv) > 1 else "MAP khác MLE ở điểm nào?"
+
+    docs = load_documents()
+    chunks = chunk_documents(docs)
+    print(f"Loaded {len(docs)} documents and split them into {len(chunks)} chunks.")
+
+    store = build_index(chunks)
+    found = retrieve(store, question)
+
+    print(f"\nQuestion: {question}\n\nRetrieved chunks:")
+    for i, chunk in enumerate(found, start=1):
+        # [:80] takes the first 80 characters; replace() flattens new lines.
+        preview = chunk.page_content[:80].replace("\n", " ")
+        print(f"  {i}. ({chunk.metadata['source']}) {preview}...")
+
+    print("\nAnswer:\n" + generate(question, found))

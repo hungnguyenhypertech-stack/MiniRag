@@ -1,0 +1,39 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.claude/settings.local.json
+
+# --- Python environments and caches ---
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- Data the app rebuilds by itself ---
+eval_results.json
+context_cache.json
+vector_db/
+qdrant_storage/
+qdrant_local/
+logs/
+eval_runs/
+
+# --- Large model files (downloaded again when needed) ---
+models/
+*.bin
+*.safetensors
+*.gguf
+*.onnx
+*.pt
+
+# --- Archives and OS files ---
+*.zip
+*.tar.gz
+.DS_Store

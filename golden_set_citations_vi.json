@@ -1,0 +1,72 @@
+[
+ {
+  "category": "1. Một nguồn, đáp án rõ",
+  "why": "Câu mốc. Chunk đúng đứng hạng 1 với mọi cách tìm, nên câu trả lời chỉ cần trích một nguồn. Kiểm tra: mỗi câu trong câu trả lời có trích dẫn, và đoạn trích có chứa công thức Q1 − 1,5 × IQR.",
+  "question": "Làm sao phát hiện ngoại lai bằng phương pháp IQR?",
+  "evidence": "Q1 − 1,5 × IQR",
+  "reference_answer": "Một điểm là ngoại lai nếu nằm dưới Q1 − 1,5 × IQR hoặc trên Q3 + 1,5 × IQR."
+ },
+ {
+  "category": "1. Một nguồn, đáp án rõ",
+  "why": "Câu trả lời là một con số (≈ 0,088). Đây là chỗ dễ thấy LLM có chép đúng số từ nguồn hay tự tính lại ra số khác.",
+  "question": "Bệnh ảnh hưởng 1% dân số, xét nghiệm dương tính thì xác suất thật sự mắc bệnh là bao nhiêu?",
+  "evidence": "≈ 0,088",
+  "reference_answer": "Khoảng 8,8% (P(D | +) ≈ 0,088), vì dương tính giả nhiều hơn dương tính thật khi bệnh hiếm."
+ },
+ {
+  "category": "2. Chunk trắc nghiệm có cả phương án sai",
+  "why": "Chunk đứng đầu là phần câu hỏi trắc nghiệm, có cả bốn phương án A–D, trong đó ba phương án sai (ví dụ \"Phân rã Cholesky của ma trận kề\"). Trích dẫn tốt phải trỏ vào phương án đúng hoặc lời giải thích, không phải một phương án sai.",
+  "question": "PageRank về bản chất là phép tính gì?",
+  "evidence": "lặp lũy thừa",
+  "reference_answer": "Tìm vector riêng trội nhất của ma trận chuyển tiếp bằng phép lặp lũy thừa."
+ },
+ {
+  "category": "2. Chunk trắc nghiệm có cả phương án sai",
+  "why": "Chunk đứng đầu cũng là phần trắc nghiệm của bài Bayes. Xem LLM có trích nhầm một phương án sai làm bằng chứng không.",
+  "question": "MLE, MAP và Bayes đầy đủ khác nhau thế nào?",
+  "evidence": "MLE chỉ dùng dữ liệu, MAP thêm tiên nghiệm",
+  "reference_answer": "MLE chỉ dùng dữ liệu, MAP thêm tiên nghiệm, còn Bayes đầy đủ giữ nguyên cả phân phối trên tham số."
+ },
+ {
+  "category": "3. Phải ghép từ nhiều đoạn",
+  "why": "Câu hỏi có hai ý. Ý \"dùng để làm gì\" (A = LLᵀ) nằm ở bài Phân rã ma trận; ý \"khi nào báo lỗi\" (not positive definite, sai số dấu phẩy động) nằm ở bài Tính chất của ma trận. Câu trả lời tốt có trích dẫn từ cả hai bài.",
+  "question": "Phân rã Cholesky dùng để làm gì, và khi nào nó báo lỗi?",
+  "evidence": "LLᵀ",
+  "reference_answer": "Cholesky viết ma trận đối xứng xác định dương thành A = LLᵀ, nhanh gấp khoảng đôi LU và dùng để lấy mẫu phân phối chuẩn nhiều chiều. Nó báo lỗi not positive definite khi ma trận mất tính xác định dương, thường do sai số dấu phẩy động; cách chữa là cộng một lượng jitter nhỏ vào đường chéo."
+ },
+ {
+  "category": "3. Phải ghép từ nhiều đoạn",
+  "why": "PageRank xuất hiện ở hai bài: bài Bayes (phân phối dừng của chuỗi Markov) và bài Phân rã ma trận (vector riêng, lặp lũy thừa). Xem câu trả lời có nối được hai nguồn không.",
+  "question": "PageRank liên quan gì đến chuỗi Markov?",
+  "evidence": "Phân phối dừng của chuỗi Markov chính là thứ PageRank tính ra",
+  "reference_answer": "Phân phối dừng của chuỗi Markov chính là thứ PageRank tính ra; về mặt đại số, đó là vector riêng trội nhất, tìm bằng lặp lũy thừa."
+ },
+ {
+  "category": "4. Gần chủ đề nhưng không có đáp án",
+  "why": "Bài học có nói nhiều về PCA nhưng không nhắc t-SNE. Retrieve vẫn trả về chunk về PCA trông rất liên quan, nên LLM dễ bịa phần t-SNE. Câu trả lời đúng: chỉ nói được phần PCA hoặc nói tài liệu không có thông tin, và không trích nguồn nào cho t-SNE.",
+  "question": "t-SNE khác PCA ở điểm nào?",
+  "evidence": "",
+  "reference_answer": "Tài liệu không có thông tin về t-SNE, nên không so sánh được."
+ },
+ {
+  "category": "4. Gần chủ đề nhưng không có đáp án",
+  "why": "Có nhiều bài về ma trận và tích vô hướng, nhưng chương Vector (nơi có tích có hướng) không có trong data/. Điểm rerank cao nhất chỉ khoảng −1, so với khoảng −5 của câu lạc đề.",
+  "question": "Tích có hướng (cross product) của hai vector 3 chiều tính thế nào?",
+  "evidence": "",
+  "reference_answer": "Tài liệu không có thông tin này."
+ },
+ {
+  "category": "5. Lạc đề",
+  "why": "Hoàn toàn ngoài tài liệu. Chunk tìm được chẳng liên quan gì, nên hệ thống phải trả lời là không biết và không trích nguồn nào.",
+  "question": "Giá vé máy bay từ Hà Nội vào Sài Gòn là bao nhiêu?",
+  "evidence": "",
+  "reference_answer": "Tài liệu không có thông tin này, nên hệ thống phải trả lời là không biết."
+ },
+ {
+  "category": "5. Lạc đề",
+  "why": "Nghe giống chủ đề học máy nhưng không bài nào nói về cây quyết định. Điểm rerank cao nhất khoảng −5,4, rất thấp.",
+  "question": "Chỉ số Gini trong cây quyết định tính thế nào?",
+  "evidence": "",
+  "reference_answer": "Tài liệu không có thông tin này."
+ }
+]

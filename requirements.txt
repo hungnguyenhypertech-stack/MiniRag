@@ -1,0 +1,31 @@
+# Claude
+anthropic>=2.12
+langchain-anthropic>=1.7.12
+
+# LangChain core pieces + LangGraph
+langchain-core>=1.8
+langchain-text-splitters>=1.1
+langgraph>=1.2
+
+# Local (free) embeddings and reranking, no extra API key needed
+langchain-huggingface>=1.2
+sentence-transformers>=6.0
+
+# Keyword search for hybrid retrieval
+rank-bm25>=0.2.2
+
+# Loads ANTHROPIC_API_KEY from a .env file
+python-dotenv>=1.0
+
+# Local LLMs through Ollama (https://ollama.com), no API key needed
+langchain-ollama>=1.0
+
+# Vector DB Qdrant (chạy bằng Docker, xem vector_db.py), để không phải embed lại mỗi lần chạy app
+qdrant-client>=1.12
+
+# Web UI (app.py). Streamlit also brings pandas, altair, numpy and Pillow used by the pages.
+streamlit>=1.40
+
+# Page 09 (data types): read PDF and Word files
+pypdf>=5.0
+python-docx>=1.1

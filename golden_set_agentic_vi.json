@@ -1,0 +1,65 @@
+[
+ {
+  "category": "1. Không cần tìm tài liệu",
+  "why": "Câu chào hỏi. Node route nên chọn answer_direct và đi thẳng tới END, không retrieve gì cả.",
+  "question": "Chào bạn, bạn giúp được mình những gì?",
+  "evidence": "",
+  "reference_answer": "Giới thiệu ngắn: trả lời câu hỏi về các bài học toán cho ML trong tài liệu."
+ },
+ {
+  "category": "1. Không cần tìm tài liệu",
+  "why": "Câu cảm ơn, cũng không cần retrieve. Nếu graph vẫn đi tìm tài liệu thì prompt của node route cần sửa.",
+  "question": "Cảm ơn nhé, giải thích dễ hiểu lắm!",
+  "evidence": "",
+  "reference_answer": "Một câu đáp lời ngắn, không cần nguồn."
+ },
+ {
+  "category": "2. Cần viết lại câu hỏi",
+  "why": "Gõ không dấu. Ở trang 04, rerank đẩy chunk đúng từ hạng 2 xuống hạng 15 với câu này. Nếu grade_documents chấm các chunk là không liên quan, rewrite_query sẽ viết lại thành câu có dấu và lần tìm thứ hai sẽ trúng.",
+  "question": "phan ky KL co doi xung khong",
+  "evidence": "D_KL(p‖q) ≠ D_KL(q‖p)",
+  "reference_answer": "Không. D_KL(p‖q) ≠ D_KL(q‖p)."
+ },
+ {
+  "category": "2. Cần viết lại câu hỏi",
+  "why": "Hỏi bằng tiếng Anh. Rerank đẩy chunk đúng từ hạng 2 xuống 16. Xem agent có viết lại câu hỏi sang tiếng Việt không, và câu trả lời có đúng ngôn ngữ người hỏi không.",
+  "question": "Is KL divergence symmetric?",
+  "evidence": "D_KL(p‖q) ≠ D_KL(q‖p)",
+  "reference_answer": "No. D_KL(p‖q) ≠ D_KL(q‖p)."
+ },
+ {
+  "category": "2. Cần viết lại câu hỏi",
+  "why": "Câu hỏi kể tình huống mà không gọi tên khái niệm. Ở trang 04, không cách tìm nào đưa chunk đúng vào top 20. Một câu viết lại có chữ \"so sánh bội\" hoặc \"Bonferroni\" sẽ tìm trúng.",
+  "question": "Dò nhiều siêu tham số rồi báo cáo p-value của cấu hình thắng thì sai ở đâu?",
+  "evidence": "chia mức ý nghĩa cho số lần so sánh",
+  "reference_answer": "Đó là bẫy so sánh bội. Cách phòng vệ: hiệu chỉnh Bonferroni (chia mức ý nghĩa cho số lần so sánh) hoặc giữ một tập xác nhận riêng."
+ },
+ {
+  "category": "3. Câu hỏi nhiều phần",
+  "why": "Hai câu hỏi ở hai bài khác nhau (Bayes và Lý thuyết thông tin). Một lần tìm khó lấy đủ cả hai, nên rewrite_query có thể tách thành nhiều truy vấn.",
+  "question": "MAP khác MLE ở điểm nào, và phân kỳ KL có đối xứng không?",
+  "evidence": "",
+  "reference_answer": "MAP thêm tiên nghiệm và cực đại hậu nghiệm, còn MLE chỉ cực đại hàm hợp lý. KL không đối xứng: D_KL(p‖q) ≠ D_KL(q‖p)."
+ },
+ {
+  "category": "3. Câu hỏi nhiều phần",
+  "why": "Hai ý nằm ở hai bài (Phân rã ma trận và Tính chất của ma trận). check_grounding nên bắt được nếu câu trả lời chỉ có một nửa.",
+  "question": "Phân rã Cholesky dùng để làm gì, và khi nào nó báo lỗi?",
+  "evidence": "LLᵀ",
+  "reference_answer": "Cholesky viết ma trận đối xứng xác định dương thành A = LLᵀ. Nó báo lỗi not positive definite khi ma trận mất tính xác định dương, thường do sai số dấu phẩy động."
+ },
+ {
+  "category": "4. Không có trong tài liệu",
+  "why": "Gần chủ đề: bài học có PCA nhưng không có t-SNE. grade_documents phải nhận ra chunk về PCA chưa đủ để trả lời, và sau khi hết lượt thử lại thì agent phải nói là không biết.",
+  "question": "t-SNE khác PCA ở điểm nào?",
+  "evidence": "",
+  "reference_answer": "Tài liệu không có thông tin về t-SNE."
+ },
+ {
+  "category": "4. Không có trong tài liệu",
+  "why": "Lạc đề hẳn. Đường đi mong đợi: route có thể chọn retrieve, grade_documents loại mọi chunk, và agent trả lời là không biết.",
+  "question": "Giá vé máy bay từ Hà Nội vào Sài Gòn là bao nhiêu?",
+  "evidence": "",
+  "reference_answer": "Tài liệu không có thông tin này, nên hệ thống phải trả lời là không biết."
+ }
+]

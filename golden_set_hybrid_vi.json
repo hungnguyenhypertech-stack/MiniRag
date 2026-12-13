@@ -1,0 +1,72 @@
+[
+ {
+  "category": "1. BM25 thắng: ký hiệu, con số, thuật ngữ",
+  "why": "Câu hỏi chỉ là một ký hiệu. Embedding không hiểu \"Beta(2, 2)\" là gì nên vector không đưa chunk đúng vào top 20, còn BM25 khớp đúng chữ và xếp nó hạng 1. Hybrid kéo chunk về hạng 6: tốt hơn vector nhưng vẫn ngoài top 4, vì RRF chỉ cộng điểm hạng, mà ở đây chỉ một bên tìm thấy.",
+  "question": "Beta(2, 2)",
+  "evidence": "8/12 ≈ 0,667",
+  "reference_answer": "Với tiên nghiệm Beta(2, 2), 7 lần ngửa và 3 lần sấp, ước lượng MAP là 8/12 ≈ 0,667."
+ },
+ {
+  "category": "1. BM25 thắng: ký hiệu, con số, thuật ngữ",
+  "why": "Giống câu trên: \"P(10, 3)\" là ký hiệu chỉnh hợp. BM25 xếp chunk đúng hạng 2, vector không tìm thấy trong top 20.",
+  "question": "P(10, 3)",
+  "evidence": "= 720",
+  "reference_answer": "P(10, 3) = 10 × 9 × 8 = 720."
+ },
+ {
+  "category": "1. BM25 thắng: ký hiệu, con số, thuật ngữ",
+  "why": "\"weight decay\" là thuật ngữ tiếng Anh nằm giữa một đoạn tiếng Việt. BM25 xếp chunk đúng hạng 1, vector chỉ xếp hạng 12. Hybrid lên hạng 2: đây là chỗ hybrid cứu được vector.",
+  "question": "weight decay",
+  "evidence": "tiên nghiệm Gauss trên trọng số",
+  "reference_answer": "Weight decay (điều chuẩn L2) tương đương ước lượng MAP với tiên nghiệm Gauss trên trọng số."
+ },
+ {
+  "category": "1. BM25 thắng: ký hiệu, con số, thuật ngữ",
+  "why": "Từ hiếm \"jitter\" và cụm \"not positive definite\" là manh mối mạnh cho BM25 (hạng 1). Vector bị cuốn theo ý \"lấy mẫu\" và \"phân phối chuẩn\" nên chỉ xếp chunk đúng hạng 18. Hybrid lên hạng 3.",
+  "question": "Cách chữa lỗi not positive definite khi lấy mẫu phân phối chuẩn nhiều chiều?",
+  "evidence": "jitter",
+  "reference_answer": "Cộng một lượng jitter rất nhỏ vào đường chéo của ma trận hiệp phương sai."
+ },
+ {
+  "category": "2. Vector thắng: tiếng Anh, gõ không dấu",
+  "why": "Hỏi bằng tiếng Anh, bài học viết bằng tiếng Việt, nên gần như không có chữ nào trùng. BM25 chỉ xếp chunk đúng hạng 8, vector (e5 đa ngôn ngữ) xếp hạng 3.",
+  "question": "How fast does Newton's method converge?",
+  "evidence": "hội tụ bậc hai",
+  "reference_answer": "Quadratically: near a good starting point the number of correct digits roughly doubles each step."
+ },
+ {
+  "category": "2. Vector thắng: tiếng Anh, gõ không dấu",
+  "why": "Gõ không dấu thì \"doi xung\" không khớp \"đối xứng\" trong BM25 (hạng 8). Embedding vẫn nhận ra ý nên vector xếp hạng 2.",
+  "question": "phan ky KL co doi xung khong",
+  "evidence": "D_KL(p‖q) ≠ D_KL(q‖p)",
+  "reference_answer": "Không. D_KL(p‖q) ≠ D_KL(q‖p)."
+ },
+ {
+  "category": "2. Vector thắng: tiếng Anh, gõ không dấu",
+  "why": "Hỏi bằng tiếng Anh về một khái niệm có tên tiếng Việt. BM25 hạng 5, vector hạng 2, hybrid giữ hạng 2.",
+  "question": "Is KL divergence symmetric?",
+  "evidence": "D_KL(p‖q) ≠ D_KL(q‖p)",
+  "reference_answer": "No. D_KL(p‖q) ≠ D_KL(q‖p); each direction penalises a different kind of mismatch."
+ },
+ {
+  "category": "2. Vector thắng: tiếng Anh, gõ không dấu",
+  "why": "Câu hỏi dùng chữ \"Phân rã SVD\", còn đáp án là công thức A = UΣVᵀ. BM25 tách công thức thành những mẩu ít gặp nên xếp chunk đúng hạng 12, vector hạng 4.",
+  "question": "Phân rã SVD viết một ma trận A dưới dạng nào?",
+  "evidence": "A = UΣVᵀ",
+  "reference_answer": "A = UΣVᵀ: Vᵀ xoay đầu vào, Σ co giãn theo các trục, U xoay đầu ra."
+ },
+ {
+  "category": "3. Câu dễ: cả hai đều tìm thấy",
+  "why": "Câu đối chứng. Câu hỏi vừa có từ khoá (IQR, ngoại lai) vừa rõ ý, nên cả BM25, vector và hybrid đều xếp chunk đúng hạng 1.",
+  "question": "Làm sao phát hiện ngoại lai bằng phương pháp IQR?",
+  "evidence": "Q1 − 1,5 × IQR",
+  "reference_answer": "Một điểm là ngoại lai nếu nằm dưới Q1 − 1,5 × IQR hoặc trên Q3 + 1,5 × IQR."
+ },
+ {
+  "category": "3. Câu dễ: cả hai đều tìm thấy",
+  "why": "Câu đối chứng thứ hai: cả ba cách đều xếp chunk đúng hạng 1. Với những câu như thế này, hybrid không có gì để cứu.",
+  "question": "Bệnh ảnh hưởng 1% dân số, xét nghiệm dương tính thì xác suất thật sự mắc bệnh là bao nhiêu?",
+  "evidence": "≈ 0,088",
+  "reference_answer": "Khoảng 8,8% (P(D | +) ≈ 0,088), vì dương tính giả nhiều hơn dương tính thật khi bệnh hiếm."
+ }
+]

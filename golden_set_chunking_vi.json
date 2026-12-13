@@ -1,0 +1,86 @@
+[
+ {
+  "category": "1. Câu trả lời dài",
+  "why": "Bằng chứng là một câu dài gần 100 ký tự. A cắt cứng mỗi 300 ký tự và đã cắt đôi câu này, nên không chunk nào của A chứa trọn nó; B và C cắt theo câu nên giữ nguyên.",
+  "question": "Vì sao phương sai mẫu chia cho n − 1 chứ không chia cho n?",
+  "evidence": "trung bình mẫu luôn nằm gần dữ liệu mẫu hơn trung bình thật, nên nếu chia cho n thì ta đánh giá thấp độ phân tán",
+  "reference_answer": "Vì trung bình mẫu luôn nằm gần dữ liệu mẫu hơn trung bình thật, chia cho n sẽ đánh giá thấp độ phân tán; chia cho n − 1 sửa lại độ lệch này."
+ },
+ {
+  "category": "1. Câu trả lời dài",
+  "why": "Lý do (hàng hai gấp đôi hàng một) nằm cuối một câu dài. A cắt câu này làm hai, nên câu hỏi \"vì sao\" và lời giải thích rơi vào hai chunk khác nhau.",
+  "question": "Vì sao ma trận có hai hàng (1, 2) và (2, 4) chỉ có hạng 1?",
+  "evidence": "Ma trận có hai hàng (1, 2) và (2, 4) chỉ có hạng 1, vì hàng thứ hai gấp đôi hàng thứ nhất",
+  "reference_answer": "Vì hàng thứ hai gấp đôi hàng thứ nhất, nên không thêm thông tin mới; hạng chỉ là 1."
+ },
+ {
+  "category": "1. Câu trả lời dài",
+  "why": "Câu trả lời là một mệnh đề dài, bị A cắt ở giữa. B và C giữ trọn cả câu.",
+  "question": "Kỳ vọng của một tổng có bằng tổng các kỳ vọng khi các biến phụ thuộc nhau không?",
+  "evidence": "Kỳ vọng của một tổng luôn bằng tổng các kỳ vọng, kể cả khi các biến phụ thuộc lẫn nhau",
+  "reference_answer": "Có. Kỳ vọng của một tổng luôn bằng tổng các kỳ vọng, kể cả khi các biến phụ thuộc lẫn nhau; đó là lý do huấn luyện theo batch hoạt động."
+ },
+ {
+  "category": "2. Mục trùng tên ở nhiều bài",
+  "why": "Bài nào cũng có mục \"Tổng quan\". Đoạn này không nhắc tên bài, nên A và B khó biết nó thuộc bài Lấy mẫu; C, D, E có dòng tiêu đề hoặc ngữ cảnh ghi rõ tên bài.",
+  "question": "Phần tổng quan của bài Lấy mẫu nhấn mạnh điều gì?",
+  "evidence": "chất lượng kết luận phụ thuộc hoàn toàn vào cách chọn mẫu",
+  "reference_answer": "Vì không đo được cả tổng thể, chất lượng kết luận phụ thuộc hoàn toàn vào cách chọn mẫu."
+ },
+ {
+  "category": "2. Mục trùng tên ở nhiều bài",
+  "why": "Bài nào cũng có mục \"Bài tập code\" viết theo cùng khuôn \"Bài 1: ...\". Câu hỏi chỉ nêu tên bài (Phép đếm), không nêu nội dung bài tập.",
+  "question": "Bài Phép đếm có những bài tập code nào?",
+  "evidence": "Bài 2: bài toán ủy ban",
+  "reference_answer": "Chỉnh hợp và tổ hợp, bài toán ủy ban, mật khẩu, bài toán ngày sinh."
+ },
+ {
+  "category": "2. Mục trùng tên ở nhiều bài",
+  "why": "Giống câu trên, nhưng cho bài Lấy mẫu. Cả 20 chunk \"Bài tập code\" trông rất giống nhau.",
+  "question": "Bài học về Lấy mẫu cho những bài tập lập trình nào?",
+  "evidence": "Bài 1: minh họa CLT",
+  "reference_answer": "Minh hoạ CLT, so sánh lấy mẫu ngẫu nhiên đơn giản với phân tầng, sai số chuẩn theo cỡ mẫu."
+ },
+ {
+  "category": "3. Chunk không nói mình thuộc chủ đề gì",
+  "why": "Chunk gần như chỉ có công thức (bảng tổng kết), ít chữ để embedding bám vào. Câu tóm tắt của D hoặc câu ngữ cảnh của E thêm chữ \"phân phối xác suất\", \"kỳ vọng\", \"phương sai\".",
+  "question": "Phân phối hình học có kỳ vọng và phương sai bằng bao nhiêu?",
+  "evidence": "Hình học(p): {1, 2, …}, 1/p, (1 − p)/p²",
+  "reference_answer": "Kỳ vọng 1/p, phương sai (1 − p)/p²."
+ },
+ {
+  "category": "3. Chunk không nói mình thuộc chủ đề gì",
+  "why": "Câu hỏi nói \"tối ưu có ràng buộc\" và \"kết quả\", còn chunk chỉ có phép thế và các con số. E có thể ghi rõ đây là bài tập tối ưu có ràng buộc trong bài Tối ưu hoá.",
+  "question": "Trong bài tập tối ưu có ràng buộc xy với x + y = 10, đáp số mong đợi là gì?",
+  "evidence": "Kết quả kỳ vọng x = 5, y = 5, f = 25",
+  "reference_answer": "x = 5, y = 5, f = 25."
+ },
+ {
+  "category": "3. Chunk không nói mình thuộc chủ đề gì",
+  "why": "Câu hỏi diễn đạt khác hẳn chữ trong chunk (\"ảnh mờ\" so với \"phủ hết mọi vùng\"). Câu ngữ cảnh của E có thể nối hai cách nói này.",
+  "question": "Tại sao mô hình VAE thường sinh ảnh nhoè hơn GAN?",
+  "evidence": "Vì hàm mục tiêu buộc phân phối phủ hết mọi vùng, kể cả vùng trống",
+  "reference_answer": "Vì hàm mục tiêu (KL theo chiều phủ) buộc phân phối phủ hết mọi vùng, kể cả vùng trống, nên ảnh bị mờ."
+ },
+ {
+  "category": "4. Nhiều chunk cùng bài nói về một chuyện",
+  "why": "Bài Kiểm định giả thuyết có ít nhất 4 câu trắc nghiệm về A/B test. Chỉ có tên bài thì không đủ (D gắn cùng một câu cho mọi chunk); E viết câu riêng cho từng chunk nên dễ phân biệt hơn.",
+  "question": "A/B test chạy ngắn ngày với ít người dùng, không thấy khác biệt có ý nghĩa thì nên hiểu thế nào?",
+  "evidence": "Thí nghiệm có lực yếu nên kết quả âm tính gần như không mang thông tin",
+  "reference_answer": "Thí nghiệm có lực yếu, nên kết quả âm tính gần như không cho biết gì."
+ },
+ {
+  "category": "4. Nhiều chunk cùng bài nói về một chuyện",
+  "why": "Cũng là câu về A/B test, lần này về hiệu ứng rất nhỏ với cỡ mẫu rất lớn. Các chunk lân cận đều nói về p-value và A/B test.",
+  "question": "Thử nghiệm trên một triệu người cho p rất nhỏ nhưng chênh lệch chỉ vài phần nghìn phần trăm, có nên triển khai ngay?",
+  "evidence": "0,02% có thể quá nhỏ so với chi phí",
+  "reference_answer": "Chưa nên: phải xem độ lớn hiệu ứng, 0,02% có thể quá nhỏ so với chi phí."
+ },
+ {
+  "category": "4. Nhiều chunk cùng bài nói về một chuyện",
+  "why": "Bài có nhiều chunk về các loại kiểm định (t, Mann–Whitney, chi bình phương...). Câu hỏi về so sánh hai model trên cùng tập kiểm thử.",
+  "question": "Muốn so sánh hai model trên cùng một tập test có nhãn đúng sai thì dùng kiểm định gì?",
+  "evidence": "Kiểm định McNemar, chỉ xét những mẫu mà hai model trả lời khác nhau",
+  "reference_answer": "Kiểm định McNemar, chỉ xét những mẫu mà hai model trả lời khác nhau."
+ }
+]

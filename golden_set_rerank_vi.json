@@ -1,0 +1,72 @@
+[
+ {
+  "category": "1. Rerank kéo chunk đúng lên hạng 1",
+  "why": "Hybrid chỉ xếp chunk đúng hạng 6, vì vector không tìm thấy nó. Cross-encoder đọc cả câu hỏi lẫn chunk, thấy chunk có đúng phép tính với Beta(2, 2), nên kéo nó lên hạng 1.",
+  "question": "Beta(2, 2)",
+  "evidence": "8/12 ≈ 0,667",
+  "reference_answer": "Với tiên nghiệm Beta(2, 2), 7 lần ngửa và 3 lần sấp, ước lượng MAP là 8/12 ≈ 0,667."
+ },
+ {
+  "category": "1. Rerank kéo chunk đúng lên hạng 1",
+  "why": "Hybrid xếp hạng 6; hạng 1 là chunk \"Bài tập code\" của cùng bài, chỉ nhắc chỉnh hợp. Rerank đưa đoạn có phép tính P(10, 3) = 720 lên hạng 1.",
+  "question": "P(10, 3)",
+  "evidence": "= 720",
+  "reference_answer": "P(10, 3) = 10 × 9 × 8 = 720."
+ },
+ {
+  "category": "1. Rerank kéo chunk đúng lên hạng 1",
+  "why": "Hỏi bằng tiếng Anh. Hybrid xếp hạng 6 (hạng 1 là mục Monte Carlo ở bài Suy luận thống kê, không nói về tốc độ giảm sai số). Rerank đưa câu trắc nghiệm có đáp án \"căn bậc hai của số mẫu\" lên hạng 1.",
+  "question": "Why does the Monte Carlo error shrink so slowly?",
+  "evidence": "căn bậc hai của số mẫu",
+  "reference_answer": "Because the error falls with the square root of the number of samples: halving it needs four times as many samples."
+ },
+ {
+  "category": "1. Rerank kéo chunk đúng lên hạng 1",
+  "why": "Hybrid xếp hạng 3, đứng đầu là một chunk ở bài Lấy mẫu (cũng nói \"lấy mẫu\", \"phân phối chuẩn\"). Rerank nhận ra chỉ chunk có chữ \"jitter\" mới trả lời câu \"cách chữa\", nên kéo nó lên hạng 1.",
+  "question": "Cách chữa lỗi not positive definite khi lấy mẫu phân phối chuẩn nhiều chiều?",
+  "evidence": "jitter",
+  "reference_answer": "Cộng một lượng jitter rất nhỏ vào đường chéo của ma trận hiệp phương sai."
+ },
+ {
+  "category": "1. Rerank kéo chunk đúng lên hạng 1",
+  "why": "Hybrid xếp hạng 3: tên Baum–Welch xuất hiện ở nhiều chunk của bài Bayes, kể cả những chunk chỉ nhắc tên mà không giải thích. Rerank chọn đúng đoạn nói Baum–Welch học tham số HMM.",
+  "question": "Baum–Welch dùng để làm gì trong HMM?",
+  "evidence": "Baum–Welch học tham số HMM",
+  "reference_answer": "Baum–Welch học tham số HMM khi không quan sát được trạng thái ẩn; nó là một dạng thuật toán EM."
+ },
+ {
+  "category": "2. Rerank làm hại",
+  "why": "Hybrid xếp chunk đúng hạng 2, nhưng sau rerank nó rơi xuống hạng 16. Cross-encoder chấm cao hơn các chunk trắc nghiệm của bài Lý thuyết thông tin, nơi chữ \"KL\" lặp lại nhiều lần. Bài học: luôn đo trước và sau rerank, đừng mặc định rerank luôn tốt hơn.",
+  "question": "Is KL divergence symmetric?",
+  "evidence": "D_KL(p‖q) ≠ D_KL(q‖p)",
+  "reference_answer": "No. D_KL(p‖q) ≠ D_KL(q‖p); each direction penalises a different kind of mismatch."
+ },
+ {
+  "category": "2. Rerank làm hại",
+  "why": "Cùng câu hỏi, gõ không dấu. Hybrid hạng 2, sau rerank rơi xuống hạng 15. Cross-encoder được train trên văn bản có dấu nên đọc câu không dấu rất kém. Agent ở trang 07 xử lý được bằng cách viết lại câu hỏi trước.",
+  "question": "phan ky KL co doi xung khong",
+  "evidence": "D_KL(p‖q) ≠ D_KL(q‖p)",
+  "reference_answer": "Không. D_KL(p‖q) ≠ D_KL(q‖p)."
+ },
+ {
+  "category": "2. Rerank làm hại",
+  "why": "Câu hỏi chỉ có hai chữ, quá ít để cross-encoder hiểu người hỏi muốn gì. Hybrid hạng 2, sau rerank rơi xuống hạng 5 (ra ngoài top 4); một chunk trắc nghiệm của bài Bayes lên đầu.",
+  "question": "weight decay",
+  "evidence": "tiên nghiệm Gauss trên trọng số",
+  "reference_answer": "Weight decay (điều chuẩn L2) tương đương ước lượng MAP với tiên nghiệm Gauss trên trọng số."
+ },
+ {
+  "category": "3. Rerank chỉ sắp lại ứng viên",
+  "why": "Chunk đúng nằm ở hạng 8 sau hybrid. Rerank kéo lên hạng 5, tốt hơn nhưng vẫn ngoài top 4. Thử tăng k hoặc đổi sang bge-reranker-v2-m3.",
+  "question": "Tham số r trong cấu hình LoRA tương ứng với khái niệm nào?",
+  "evidence": "con số đó chính là hạng",
+  "reference_answer": "Hạng (rank) của phần cập nhật trọng số: LoRA ép phần cập nhật có hạng thấp, viết thành tích hai ma trận gầy."
+ },
+ {
+  "category": "3. Rerank chỉ sắp lại ứng viên",
+  "why": "Câu hỏi diễn đạt kiểu tình huống, không nhắc \"Bonferroni\" hay \"so sánh bội\". Cả BM25 lẫn vector đều không đưa chunk đúng vào top 20 ứng viên, nên rerank không có gì để kéo lên. Muốn cứu thì phải sửa tầng 1.",
+  "question": "Dò nhiều siêu tham số rồi báo cáo p-value của cấu hình thắng thì sai ở đâu?",
+  "evidence": "chia mức ý nghĩa cho số lần so sánh",
+  "reference_answer": "Đó là bẫy so sánh bội: càng thử nhiều cấu hình càng dễ gặp kết quả \"có ý nghĩa\" do may mắn. Cách phòng vệ là hiệu chỉnh Bonferroni (chia mức ý nghĩa cho số lần so sánh) hoặc giữ một tập xác nhận riêng."
+ }
+]
