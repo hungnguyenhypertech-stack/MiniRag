@@ -73,6 +73,7 @@ BATCH = 256
 _lock = threading.Lock()
 _client = None
 _mode = ""  # "server" hoặc "local"
+_local_client = None  # dùng khi server trả lỗi lúc xây collection, xem get_or_build_store
 
 
 def get_client() -> QdrantClient:
@@ -86,6 +87,16 @@ def get_client() -> QdrantClient:
         except Exception:
             _client, _mode = QdrantClient(path=str(LOCAL_DIR)), "local"
     return _client
+
+
+def get_local_client() -> QdrantClient:
+    """Client local mode (thư mục qdrant_local/), mở một lần rồi dùng lại."""
+    global _local_client
+    if _mode == "local":
+        return get_client()
+    if _local_client is None:
+        _local_client = QdrantClient(path=str(LOCAL_DIR))
+    return _local_client
 
 
 def mode() -> str:
@@ -127,17 +138,17 @@ def batches(items: list, size: int = BATCH):
         yield items[start:start + size]
 
 
-def ensure_collection(name: str, dim: int) -> None:
+def ensure_collection(name: str, dim: int, client: QdrantClient | None = None) -> None:
     """Tạo collection nếu chưa có. Dùng cosine, giống InMemoryVectorStore."""
-    client = get_client()
+    client = client or get_client()
     if not client.collection_exists(name):
         client.create_collection(
             name, vectors_config=models.VectorParams(size=dim, distance=models.Distance.COSINE))
 
 
-def count(name: str) -> int:
+def count(name: str, client: QdrantClient | None = None) -> int:
     """Số point trong collection (0 nếu collection chưa có)."""
-    client = get_client()
+    client = client or get_client()
     if not client.collection_exists(name):
         return 0
     return client.count(name, exact=True).count
@@ -149,10 +160,11 @@ def cache_name(model_name: str) -> str:
     return "emb_" + sha1(model_name)[:16]
 
 
-def embed_with_cache(texts: list[str], embedding, model_name: str) -> tuple[list, int]:
+def embed_with_cache(texts: list[str], embedding, model_name: str,
+                     client: QdrantClient | None = None) -> tuple[list, int]:
     """Trả về vector cho từng đoạn text, chỉ embed những đoạn chưa có trong cache.
     Kết quả thứ hai là số đoạn phải embed mới."""
-    client = get_client()
+    client = client or get_client()
     name = cache_name(model_name)
     ids = [point_id(t) for t in texts]
     unique_ids = list(dict.fromkeys(ids))  # bỏ trùng, giữ thứ tự
@@ -169,7 +181,7 @@ def embed_with_cache(texts: list[str], embedding, model_name: str) -> tuple[list
     missing = [i for i in unique_ids if i not in found]
     for part in batches(missing):
         vectors = embedding.embed_documents([text_by_id[i] for i in part])  # e5 tự thêm "passage: "
-        ensure_collection(name, len(vectors[0]))
+        ensure_collection(name, len(vectors[0]), client)
         client.upsert(name, points=[
             # payload chỉ để dễ đọc trên dashboard (100 ký tự đầu của chunk)
             models.PointStruct(id=i, vector=v, payload={"preview": text_by_id[i][:100]})
@@ -186,17 +198,18 @@ class PersistentVectorStore:
     similarity_search, similarity_search_with_score và thuộc tính .embedding.
     Nhờ vậy các trang 02–07 không phải sửa phần retrieve."""
 
-    def __init__(self, name: str, embedding, info: dict):
+    def __init__(self, name: str, embedding, info: dict, client: QdrantClient | None = None):
         self.name = name            # tên collection trong Qdrant
         self.embedding = embedding  # embedding model, dùng để embed câu hỏi
         self.info = info            # thông tin hiển thị: nạp lại hay vừa xây, mất bao lâu...
+        self.client = client        # server hoặc local mode; None nghĩa là get_client()
 
     def similarity_search_with_score(self, query: str, k: int = 4) -> list[tuple[Document, float]]:
         if k <= 0 or self.info["chunks"] == 0:
             return []
         query_vector = self.embedding.embed_query(query)  # e5 tự thêm "query: "
-        hits = get_client().query_points(self.name, query=query_vector, limit=k,
-                                         with_payload=True).points
+        hits = (self.client or get_client()).query_points(self.name, query=query_vector, limit=k,
+                                                          with_payload=True).points
         # Với distance=COSINE, score của Qdrant chính là cosine similarity (càng lớn càng gần),
         # giống hệt InMemoryVectorStore.
         return [(Document(page_content=hit.payload["page_content"],
@@ -213,21 +226,36 @@ def get_or_build_store(chunks: list[Document], embedding, model_name: str,
 
     label: mô tả dễ đọc (ví dụ "C. Theo tiêu đề | 800/100 | Tất cả file"), lưu trong payload
     để bạn nhận ra collection trên dashboard, không ảnh hưởng tới việc dùng lại.
+
+    Nếu server Qdrant trả lỗi khi xây (ví dụ thư mục qdrant_storage/ của container đã bị xoá,
+    nên server không tạo được collection mới), tập chunk này được lưu bằng local mode
+    (qdrant_local/). Các store đang dùng server vẫn chạy như cũ.
     """
+    try:
+        return _get_or_build_store(chunks, embedding, model_name, label, get_client())
+    except Exception as error:
+        if mode() != "server":
+            raise
+        store = _get_or_build_store(chunks, embedding, model_name, label, get_local_client())
+        store.info["fallback"] = (f"server Qdrant báo lỗi ({str(error).splitlines()[0][:120]}), "
+                                  "nên tập chunk này được lưu bằng local mode")
+        return store
+
+
+def _get_or_build_store(chunks, embedding, model_name: str, label: str, client) -> PersistentVectorStore:
     start = time.perf_counter()
     name = "chunks_" + fingerprint(chunks, model_name)[:32]
-    client = get_client()
 
     with _lock:
         # id của point là số thứ tự chunk (0, 1, 2, ...), nên đếm đủ len(chunks) point nghĩa là
         # collection đã xây xong. Nếu lần trước bị dừng giữa chừng thì đếm thiếu, ta xây lại:
         # upsert với cùng id sẽ ghi đè, không tạo bản trùng.
-        if not chunks or count(name) == len(chunks):
+        if not chunks or count(name, client) == len(chunks):
             info = {"status": "loaded", "new_embeddings": 0, "chunks": len(chunks)}
         else:
             texts = [c.page_content for c in chunks]
-            vectors, new = embed_with_cache(texts, embedding, model_name)
-            ensure_collection(name, len(vectors[0]))
+            vectors, new = embed_with_cache(texts, embedding, model_name, client)
+            ensure_collection(name, len(vectors[0]), client)
             created = time.strftime("%Y-%m-%d %H:%M")
             rows = list(enumerate(zip(chunks, vectors)))
             for part in batches(rows):
@@ -242,16 +270,17 @@ def get_or_build_store(chunks: list[Document], embedding, model_name: str,
 
     info["seconds"] = time.perf_counter() - start
     info["collection"] = name
-    return PersistentVectorStore(name, embedding, info)
+    return PersistentVectorStore(name, embedding, info, client)
 
 
 def describe(info: dict) -> str:
     """Một dòng tiếng Việt cho biết store vừa được nạp hay vừa xây."""
+    note = f"; {info['fallback']}" if info.get("fallback") else ""
     if info["status"] == "loaded":
-        return f"nạp từ Qdrant ({info['seconds']:.2f} s, không embed lại)"
+        return f"nạp từ Qdrant ({info['seconds']:.2f} s, không embed lại{note})"
     reused = info["chunks"] - info["new_embeddings"]
     return (f"xây mới ({info['seconds']:.1f} s): embed {info['new_embeddings']} chunk mới, "
-            f"dùng lại {reused} vector có sẵn")
+            f"dùng lại {reused} vector có sẵn{note}")
 
 
 # --- Quản lý (hiển thị ở trang 02) -------------------------------------------------

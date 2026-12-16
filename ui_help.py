@@ -67,10 +67,15 @@ HELP = {
     "embedding_model":
         "Model biến chunk và câu hỏi thành vector (một **bi-encoder**, xem popup *Bi-encoder vs "
         "cross-encoder* ở trang 04).\n\n"
-        "Mặc định `intfloat/multilingual-e5-small`: hiểu tiếng Việt, vector 384 chiều, chạy được trên CPU. "
-        "Model họ e5 được tự thêm tiền tố `query:` cho câu hỏi và `passage:` cho chunk.\n\n"
-        "Đổi model thì phải **embed lại toàn bộ** chunk: mỗi model có không gian vector riêng, vector của "
-        "hai model không so với nhau được. Lần đầu dùng model mới sẽ phải tải về từ Hugging Face.",
+        "Mặc định là `Qwen/Qwen3-Embedding-0.6B`. Model này hiểu tiếng Việt và tiếng Anh, cho vector "
+        "1024 chiều. Mặc định cũ là `intfloat/multilingual-e5-small`. Model cũ nhỏ hơn và embed nhanh hơn "
+        "khoảng 10 lần, nhưng tìm đúng chunk ít hơn. Danh sách còn có `BAAI/bge-m3` và `AITeamVN/Vietnamese_Embedding`. "
+        "Kết quả so sánh nằm trong `docs/labs/03-models.md`.\n\n"
+        "Mỗi model cần một kiểu tiền tố riêng, và app tự thêm cho bạn: họ e5 dùng `query:` cho câu hỏi "
+        "và `passage:` cho chunk, Qwen3 thêm một câu instruction trước câu hỏi, còn bge-m3 thì không "
+        "cần gì.\n\n"
+        "Đổi model thì phải **embed lại toàn bộ** chunk, vì mỗi model có không gian vector riêng và vector "
+        "của hai model không so với nhau được. Lần đầu dùng model mới, app sẽ tải model về từ Hugging Face.",
     "reload":
         "Dùng sau khi thêm, sửa hoặc xoá file trong `data/`. Nút này xoá cache tài liệu và index trong "
         "bộ nhớ. Chunk nào không đổi sẽ dùng lại vector đã lưu trong vector DB, chỉ chunk mới hoặc "
@@ -134,10 +139,26 @@ HELP = {
         "Model chấm lại từng cặp (câu hỏi, chunk). Khác embedding model ở chỗ nó **đọc câu hỏi và chunk "
         "cùng lúc** (cơ chế attention), nên phân biệt được \"cùng chủ đề\" với \"trả lời đúng câu hỏi\", "
         "đổi lại chậm hơn nhiều.\n\n"
-        "- `mmarco-mMiniLMv2`: đa ngôn ngữ, ~470 MB, mặc định.\n"
-        "- `bge-reranker-v2-m3`: thường chính xác hơn với tiếng Việt, ~2,3 GB, chậm hơn vài lần.\n"
+        "- `bge-reranker-v2-m3`: mặc định, đa ngôn ngữ, ~2,3 GB. Trên golden set 60 câu, model này xếp "
+        "chunk đúng lên cao hơn mmarco, đổi lại chậm hơn khoảng 3 lần (số đo ở `docs/labs/03-models.md`).\n"
+        "- `mmarco-mMiniLMv2`: mặc định cũ, đa ngôn ngữ, ~470 MB, hợp với máy ít RAM.\n"
         "- `ms-marco-MiniLM-L-6-v2`: chỉ biết tiếng Anh, ~90 MB, dùng để xem model sai ngôn ngữ thì ra sao.\n\n"
         "Giải thích chi tiết và ví dụ: nút popup trong phần định nghĩa của trang 04.",
+    "rerank_threshold":
+        "Cross-encoder cho mỗi chunk một điểm. Điểm thấp nghĩa là chunk gần như không liên quan tới "
+        "câu hỏi.\n\n"
+        "- **Ngưỡng giữ chunk**: chunk có điểm dưới ngưỡng này bị bỏ khỏi prompt, nên LLM đọc ít "
+        "chunk lạc đề hơn.\n"
+        "- Nếu cả top k đều dưới ngưỡng thì app nhìn sang **mức sàn**.\n\n"
+        "Mỗi cross-encoder chấm theo một thang riêng: mmarco cho logit (khoảng −10 đến 10), còn "
+        "bge-reranker-v2-m3 cho điểm từ 0 đến 1. Vì vậy mỗi model có giá trị gợi ý riêng, được dò trên "
+        "golden set (xem `docs/labs/03-models.md`).",
+    "rerank_floor":
+        "Mức sàn thấp hơn ngưỡng giữ chunk. Khi mọi chunk đều dưới ngưỡng mà chunk đầu vẫn trên mức "
+        "sàn, app giữ lại riêng chunk đó để tránh từ chối oan một câu có đáp án.\n\n"
+        "Nếu chunk đầu cũng dưới mức sàn thì app trả lời “Tài liệu không có thông tin này.” và **không "
+        "gọi LLM**. Mức sàn cao thì từ chối đúng nhiều câu ngoài tài liệu hơn, nhưng cũng dễ từ chối nhầm "
+        "câu có đáp án.",
 
     # ---------- LLM ----------
     "provider":
@@ -208,6 +229,10 @@ HELP = {
 # --- Popup: bi-encoder và cross-encoder --------------------------------------------
 
 # Ví dụ trong popup. Điểm là điểm thật, chạy bằng hai model mặc định trên máy (12/2026).
+# Hai model dùng trong popup bi-encoder và cross-encoder (bảng ví dụ và tab "Tự thử").
+POPUP_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
+POPUP_RERANKER_MODEL = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+
 EXAMPLE_QUESTION = "Định lý Bayes dùng để làm gì?"
 EXAMPLE_TOPIC = ("Định lý Bayes là một định lý nổi tiếng trong xác suất thống kê, mang tên nhà toán học "
                  "Thomas Bayes, được nhắc đến trong nhiều giáo trình.")
@@ -370,16 +395,17 @@ def score_pair(question: str, chunks: list[str]) -> dict:
     import math
 
     # Import ở đây để tránh vòng import: các trang import ui_help, ui_help lại cần hàm của trang.
-    from app_02_chunking import step01
-    from app_04_reranking import RERANKERS, cached_reranker
+    from app_04_reranking import cached_reranker
 
-    embeddings = cached_embeddings(step01.EMBEDDING_MODEL)
+    # Popup dùng đúng hai model của ví dụ (e5-small và mmarco), để số tự chạy khớp với bảng ví dụ
+    # và cột "Sigmoid" có nghĩa (mmarco trả logit). Mặc định của các trang có thể là model khác.
+    embeddings = cached_embeddings(POPUP_EMBEDDING_MODEL)
     q_vec = embeddings.embed_query(question)
     d_vecs = embeddings.embed_documents(chunks)
     # Vector đã chuẩn hoá nên cosine = tích vô hướng.
     cosines = [sum(a * b for a, b in zip(q_vec, d)) for d in d_vecs]
 
-    reranker, _ = cached_reranker(next(iter(RERANKERS)))
+    reranker, _ = cached_reranker(POPUP_RERANKER_MODEL)
     logits = [float(s) for s in reranker.predict([(question, c) for c in chunks])]
 
     def ranks(scores):
@@ -410,6 +436,57 @@ def encoder_button(key: str, label: str = "❓ Bi-encoder vs cross-encoder") -> 
     if st.button(label, key=key, help="Mở popup giải thích hai loại model, kèm ví dụ có điểm thật.",
                  width="stretch"):
         explain_encoders()
+
+
+# --- Chọn embedding model và ngưỡng rerank (dùng chung cho các trang) ----------------
+
+OTHER_MODEL = "Khác (tự nhập tên trên Hugging Face)"
+
+
+def embedding_model_picker(key: str = "embedding_model") -> str:
+    """Ô chọn embedding model ở thanh bên. Trả về tên model trên Hugging Face.
+
+    Danh sách lấy từ rag_lib.EMBEDDING_MODELS. Model đặt trong .env (EMBEDDING_MODEL) được
+    chọn sẵn; nếu tên đó không có trong danh sách thì nó được thêm vào đầu danh sách.
+    Chọn "Khác" thì hiện ô gõ tên, như cách làm cũ.
+    """
+    import rag_lib
+
+    names = list(rag_lib.EMBEDDING_MODELS)
+    default = rag_lib.EMBEDDING_MODEL
+    if default not in names:
+        names.insert(0, default)
+    choice = st.selectbox("Embedding model", names + [OTHER_MODEL], index=names.index(default),
+                          key=key, help=HELP["embedding_model"])
+    if choice == OTHER_MODEL:
+        return st.text_input("Tên embedding model trên Hugging Face", default, key=f"{key}_custom").strip()
+    note = rag_lib.EMBEDDING_MODELS.get(choice)
+    if note:
+        st.caption(note)
+    return choice
+
+
+def rerank_threshold_controls(reranker_name: str, disabled: bool = False,
+                              key: str = "rerank_threshold") -> tuple[float | None, float | None]:
+    """Một checkbox và hai ô số cho ngưỡng điểm rerank (xem rag_lib.apply_rerank_threshold).
+
+    Trả về (threshold, floor), hoặc (None, None) khi tắt. Giá trị gợi ý lấy từ
+    rag_lib.RERANK_THRESHOLDS, vì mỗi cross-encoder chấm điểm theo một thang riêng.
+    """
+    import rag_lib
+
+    suggested = rag_lib.RERANK_THRESHOLDS.get(reranker_name)
+    use = st.checkbox("Từ chối khi điểm rerank quá thấp", value=suggested is not None and not disabled,
+                      disabled=disabled or suggested is None, key=key, help=HELP["rerank_threshold"])
+    if suggested is None and not disabled:
+        st.caption("Model này chưa có ngưỡng được dò sẵn, nên ô này đang tắt.")
+    if not use or disabled or suggested is None:
+        return None, None
+    threshold = st.number_input("Ngưỡng giữ chunk", value=float(suggested[0]), step=0.01, format="%.4f",
+                                key=f"{key}_value_{reranker_name}", help=HELP["rerank_threshold"])
+    floor = st.number_input("Mức sàn (dưới mức này thì từ chối)", value=float(suggested[1]), step=0.001,
+                            format="%.4f", key=f"{key}_floor_{reranker_name}", help=HELP["rerank_floor"])
+    return threshold, min(floor, threshold)
 
 
 # --- Hit rate @k và MRR -------------------------------------------------------------
@@ -461,9 +538,10 @@ GLOSSARY = {
     "Chunk overlap": "Số ký tự cuối chunk trước được lặp lại ở đầu chunk sau, để một ý nằm vắt qua ranh giới "
                      "vẫn có mặt trọn vẹn trong một chunk.",
     "Embedding": "Biến một đoạn chữ thành vector sao cho hai đoạn gần nghĩa có vector gần nhau.",
-    "Embedding model": "Model tạo embedding, ở đây là `multilingual-e5-small`. Câu hỏi và chunk được encode "
-                       "riêng rẽ, nên còn gọi là bi-encoder.",
-    "Vector": "Dãy số biểu diễn nghĩa của một đoạn chữ. Với e5-small, mỗi vector có 384 con số.",
+    "Embedding model": "Model tạo embedding, mặc định là `Qwen3-Embedding-0.6B`. Câu hỏi và chunk được "
+                       "encode riêng rẽ, nên còn gọi là bi-encoder.",
+    "Vector": "Dãy số biểu diễn nghĩa của một đoạn chữ. Với Qwen3-Embedding-0.6B, mỗi vector có 1024 con "
+              "số; với e5-small là 384.",
     "Cosine similarity": "Độ giống nhau giữa hai vector, đo bằng góc giữa chúng, từ −1 đến 1. Càng gần 1 thì "
                          "hai đoạn chữ càng gần nghĩa. Khi tìm theo vector, chunk được xếp hạng theo điểm này.",
     "Vector DB (Qdrant)": "Nơi lưu vector của mọi chunk trên disk và tìm nhanh các vector gần nhất với vector "

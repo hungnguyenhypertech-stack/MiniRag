@@ -24,7 +24,8 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, encoder_button, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import (HELP, embedding_model_picker, encoder_button, explain_retrieval_metrics,
+                     rerank_threshold_controls)  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 import vector_db
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
 from app_02_chunking import (
@@ -58,13 +59,17 @@ RERANK_SET = "Câu hỏi về rerank (golden_set_rerank_vi.json)"
 # --- Các cross-encoder để chọn ----------------------------------------------------
 # Tên model trên Hugging Face -> một dòng giải thích. Model được tải về ở lần dùng đầu tiên,
 # sau đó nằm trong cache của Hugging Face trên máy (~/.cache/huggingface).
+# Model đầu tiên trong dict là lựa chọn mặc định của các trang 04 đến 08.
 RERANKERS = {
-    "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1":
-        "Đa ngôn ngữ, train trên mMARCO (bản dịch của MS MARCO, có tiếng Việt). "
-        "Tải về khoảng 470 MB. Đủ nhanh để thử trên CPU, nên dùng làm mặc định.",
     "BAAI/bge-reranker-v2-m3":
-        "Đa ngôn ngữ, thường chính xác hơn với tiếng Việt. Model lớn: tải về khoảng 2,3 GB, "
-        "rerank chậm hơn vài lần trên CPU.",
+        "Đây là reranker mặc định, một model đa ngôn ngữ lớn (tải về khoảng 2,3 GB, điểm từ 0 đến 1). "
+        "Trên golden set 60 câu, "
+        "model này xếp chunk đúng lên cao hơn mmarco với cả bốn embedding model đã thử. Khi máy có GPU, "
+        "model chạy bằng float16 nên mỗi câu hỏi mất khoảng 0,4 s; chạy trên CPU thì khoảng 2,4 s.",
+    "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1":
+        "Đây là reranker mặc định cũ, một model đa ngôn ngữ nhỏ train trên mMARCO (bản dịch của MS MARCO, "
+        "có tiếng Việt), tải về khoảng 470 MB. Model này nhanh hơn bge-reranker khoảng 3 lần, nên hợp với "
+        "máy ít RAM.",
     "cross-encoder/ms-marco-MiniLM-L-6-v2":
         "Chỉ train trên tiếng Anh (mặc định cũ trong rag_lib.py). Khoảng 90 MB. "
         "Chọn model này để xem rerank bằng một model không hiểu tiếng Việt thì kết quả ra sao.",
@@ -76,11 +81,10 @@ RERANKERS = {
 @st.cache_resource(show_spinner=False)
 def cached_reranker(model_name: str):
     """Tải cross-encoder một lần cho mỗi tên model. Lần đầu phải download từ Hugging Face."""
-    from sentence_transformers import CrossEncoder  # import ở đây để trang mở nhanh hơn
-
     start = time.perf_counter()
     # max_length=512: câu hỏi + chunk dài hơn 512 token sẽ bị cắt bớt phần cuối của chunk.
-    model = CrossEncoder(model_name, max_length=512)
+    # rag_lib.load_cross_encoder nạp bge-reranker-v2-m3 bằng float16 khi máy có GPU (nhẹ và nhanh hơn).
+    model = rag_lib.load_cross_encoder(model_name, max_length=512)
     seconds = time.perf_counter() - start
     return model, seconds
 
@@ -167,8 +171,8 @@ def page_04_reranking():
         reranker_name = st.selectbox("Cross-encoder (reranker)", list(RERANKERS),
                                      help=HELP["reranker"])
         st.caption(RERANKERS[reranker_name])
-        model_name = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                   help=HELP["embedding_model"])
+        threshold, floor = rerank_threshold_controls(reranker_name)
+        model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()
@@ -291,6 +295,12 @@ def page_04_reranking():
             "điểm rerank": f"{score:.4f}",
             "giữ lại": "✔ top k" if after <= k else "",
         })
+    # Ngưỡng điểm rerank (bước 3.3 trong docs/UPGRADE_PLAN_vi.md): chunk nào trong top k được giữ,
+    # và câu hỏi có bị từ chối luôn mà không cần gọi LLM không.
+    if threshold is not None:
+        kept, refused = rag_lib.apply_rerank_threshold(reranked[:k], threshold, floor)
+        for row in rerank_rows[:k]:
+            row["qua ngưỡng"] = "✔" if row["điểm rerank"] and float(row["điểm rerank"]) >= threshold else ""
     per_chunk = rerank_ms / max(len(hybrid_docs), 1)
     with st.expander(f"5b · Chấm lại (tầng 2, precision): {len(hybrid_docs)} cặp (câu hỏi, chunk) trong "
                      f"{rerank_ms:.0f} ms (~{per_chunk:.0f} ms mỗi chunk)", expanded=True):
@@ -299,6 +309,13 @@ def page_04_reranking():
                     "Đó là lý do không rerank toàn bộ kho.")
         st.dataframe(rerank_rows, hide_index=True)
         st.caption("▲ = được kéo lên, ▼ = bị đẩy xuống. Chỉ k dòng đầu được giữ lại để đưa cho LLM.")
+        if threshold is not None:
+            if refused:
+                st.warning(f"Chunk đầu có điểm {reranked[0][1]:.4f}, thấp hơn mức sàn {floor:.4f}. Ở trang 05 "
+                           f"và 06, app sẽ trả lời “{rag_lib.NO_ANSWER}” mà không gọi LLM.")
+            else:
+                st.info(f"Có {len(kept)}/{min(k, len(reranked))} chunk trong top {k} được giữ lại để đưa cho "
+                        f"LLM (ngưỡng {threshold:.4f}, mức sàn {floor:.4f}).")
 
     # ---------- 5c · Top k trước và sau, đặt cạnh nhau ----------
     summary = []

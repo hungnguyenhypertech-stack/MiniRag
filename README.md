@@ -16,7 +16,7 @@ If Python is new to you, read [PYTHON_PRIMER.md](PYTHON_PRIMER.md) first.
 | Item | Needed for | Notes |
 |---|---|---|
 | **Python 3.12 or newer** | everything | Tested on 3.12. The code uses f-string syntax that older versions reject, and macOS ships 3.9. Install with `brew install python@3.12` or from python.org. |
-| **About 5 GB of free disk space** | Python packages and models | PyTorch alone is about 2 GB. The models are downloaded once into `~/.cache/huggingface`. |
+| **About 7 GB of free disk space** | Python packages and models | PyTorch alone is about 2 GB, and the default embedding model and reranker about 3.5 GB. The models are downloaded once into `~/.cache/huggingface`. |
 | **Internet access on first run** | installing packages, downloading models | You can run offline after that. |
 | **Ollama** (https://ollama.com) | the default LLM | Not needed if you use Claude. A machine with 16 GB of RAM or more is recommended for `gemma4`. |
 | **Anthropic API key** | only if `LLM_PROVIDER=anthropic` | Create one at https://console.anthropic.com. |
@@ -68,7 +68,8 @@ Open `.env` in an editor. The defaults work as they are if you use Ollama.
 | `ANTHROPIC_API_KEY` | (empty) | Required only for `anthropic`. |
 | `RAG_CLAUDE_MODEL` | `claude-opus-5-5` | The Claude model used by every step. |
 | `RAG_CLAUDE_EFFORT` | `low` | Claude effort level: `low`, `medium` or `high`. |
-| `EMBEDDING_MODEL` | `intfloat/multilingual-e5-small` | Local embedding model that handles both Vietnamese and English. |
+| `EMBEDDING_MODEL` | `Qwen/Qwen3-Embedding-0.6B` | Local embedding model that handles both Vietnamese and English. The pages also offer `intfloat/multilingual-e5-small` (the old default: smaller, about 10x faster to embed), `BAAI/bge-m3` and `AITeamVN/Vietnamese_Embedding`. |
+| `RERANKER_MODEL` | `BAAI/bge-reranker-v2-m3` | Cross-encoder used to rerank. Runs in float16 on a GPU. On a machine with little RAM, use `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (the old default). |
 | `QDRANT_URL` | `http://localhost:6333` | The Qdrant server address. |
 | `CONTEXT_NUM_CTX` | `16384` | Ollama context window for contextual chunking on page 02. |
 
@@ -115,7 +116,7 @@ Open http://localhost:8501 and pick a step in the sidebar.
 | 09 Bonus: data types | `app_09_data_types.py` | Detecting and parsing PDF, Word, Excel/CSV, images, audio and zip files | No |
 | 10 Bonus: RAG challenges | `app_10_challenges.py` | Common failure points, a symptom-based diagnosis and a production checklist | No |
 
-**First run:** the first page you open downloads the embedding model, and page 04 downloads the reranker, roughly 0.5 to 2 GB in total. The app then embeds `data/` and stores the vectors in Qdrant. Later runs reuse them, so they start much faster.
+**First run:** the first page you open downloads the embedding model (about 1.2 GB), and page 04 downloads the reranker (about 2.3 GB). The app then embeds `data/` and stores the vectors in Qdrant. Later runs reuse them, so they start much faster.
 
 ### The terminal scripts
 
@@ -136,6 +137,24 @@ python 01_minimal_rag.py "MAP khác MLE ở điểm nào?"
 | `07_agentic_rag.py` | Agentic RAG with LangGraph | `ANTHROPIC_API_KEY` |
 
 Shared code lives in `rag_lib.py`, in sections numbered like the steps.
+
+### Evaluating from the terminal (`eval_cli.py`)
+
+`eval_cli.py` scores the default pipeline (strategy C, hybrid search, rerank, top 4) on the shared 60-question golden set `golden_set_all_vi.json`. With `--retrieval-only` it makes no LLM calls and takes about a minute with the default models on a machine with a GPU (about 20 seconds with the old, smaller models).
+
+```bash
+python eval_cli.py --retrieval-only
+```
+
+```bash
+python eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --reranker BAAI/bge-reranker-v2-m3 --compare latest
+```
+
+It reports hit@k, MRR, recall@1/5/10 and nDCG@10, broken down by category and tag, plus the refusal rates of the rerank threshold on `not_in_docs` and answerable questions, the embedding time and the memory used. Each run is saved in `eval_runs/cli_<time>.json`. `--compare latest` prints the run next to the previous one and exits with code 1 if recall@5 dropped. At load, the script stops if an evidence snippet of an answerable question is not in `data/`.
+
+Useful options: `--embedding`, `--reranker` (or `none`), `--search vector|hybrid|bm25`, `--threshold`/`--floor` (or `--threshold none`), `--k`, `--candidates`, `--split dev|holdout`, `--sweep` (tables for tuning the threshold), `--fresh-embed` (re-embed in memory to time it). Without `--retrieval-only` it also answers each question and grades it with the LLM-as-judge of page 06, which takes about two LLM calls per question; use `--questions N` to try a few first.
+
+Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise) and `03-models.md` (embedding and reranker comparison).
 
 ---
 
@@ -211,7 +230,9 @@ location / {
 
 **Updating:** copy the new files over, keep `.env`, then run `.venv/bin/pip install -r requirements.txt` and `sudo systemctl restart minirag`.
 
-**Using Claude instead of Ollama:** set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`. You can then skip Ollama, and the server only needs about 4 GB of RAM.
+**Using Claude instead of Ollama:** set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`. You can then skip Ollama, and the server only needs about 4 GB of RAM (about 2 GB with the old, smaller models: see `RERANKER_MODEL` and `EMBEDDING_MODEL`).
+
+**Without a GPU:** the default models run in float32 on a CPU. Measured on an Apple M5 CPU, embedding the lessons once takes about 2.5 minutes with `Qwen/Qwen3-Embedding-0.6B` and reranking takes about 2.4 s per question with `BAAI/bge-reranker-v2-m3`. The old defaults take 11 s and 0.3 s. Numbers for each model are in `docs/labs/03-models.md`.
 
 ---
 
@@ -242,6 +263,7 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 | `model "gemma4" not found` | Run `ollama pull gemma4`, or set `OLLAMA_MODEL` to a name from `ollama list`. |
 | Authentication error from Anthropic | Check that `.env` sits next to `app.py` and contains `ANTHROPIC_API_KEY=...`. |
 | App shows "Qdrant local mode" | No Qdrant server at `QDRANT_URL`. That's fine; run `docker start qdrant` if you want the server and dashboard. |
+| Page says "server Qdrant báo lỗi ..., đã lưu bằng local mode" | The Qdrant server is up but can't create a collection, often because the `qdrant_storage/` folder it mounts was deleted. The app keeps working in local mode. To fix the server, recreate the container with the `docker run` command in section 2 (collections in a deleted folder are lost and get rebuilt). |
 | Model download hangs | The first run needs access to huggingface.co. Behind a proxy, set `HTTPS_PROXY`. |
 | The first question is slow | Models load and documents are embedded once. Later questions are fast. |
 | Port 8501 already in use | `streamlit run app.py --server.port 8502` |

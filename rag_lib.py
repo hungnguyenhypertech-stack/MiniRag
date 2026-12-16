@@ -10,7 +10,7 @@ focus on one new idea. The file is split into sections that match the steps:
     Section 3  Keyword search + hybrid search with RRF       (03_hybrid_search.py)
     Section 4  Reranking with a cross-encoder                (04_reranking.py)
     Section 5  Grounded answers with citations               (05_citations.py)
-    Section 6  Retrieval metrics: hit rate and MRR           (02, 03, 04, 06)
+    Section 6  Retrieval metrics: hit rate, MRR, recall@k, nDCG (02-06, eval_cli.py)
 
 Read a section together with its step file.
 """
@@ -84,12 +84,57 @@ CLAUDE_MODEL = os.getenv("RAG_CLAUDE_MODEL", "claude-opus-5-5")
 CLAUDE_EFFORT = os.getenv("RAG_CLAUDE_EFFORT", "low")
 
 # The embedding model is set in 01_minimal_rag.py (EMBEDDING_MODEL in .env,
-# default intfloat/multilingual-e5-small, which understands Vietnamese).
+# default Qwen/Qwen3-Embedding-0.6B, which understands Vietnamese and English).
 EMBEDDING_MODEL = step01.EMBEDDING_MODEL
 
-# Multilingual cross-encoder (trained on mMARCO, includes Vietnamese). The old default,
-# cross-encoder/ms-marco-MiniLM-L-6-v2, only understands English.
-RERANKER_MODEL = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+# Embedding models offered in the dropdowns of the web pages, with a one-line note
+# (Vietnamese, shown in the UI). Level 3 of docs/UPGRADE_PLAN_vi.md compared them on
+# golden_set_all_vi.json: see docs/labs/03-models.md for the numbers.
+# Query/passage labels for each model are set in 01_minimal_rag.embedding_prefixes().
+EMBEDDING_MODELS = {
+    "Qwen/Qwen3-Embedding-0.6B":
+        "Đây là model mặc định, một model đa ngôn ngữ của Qwen (0,6B tham số, vector 1024 chiều, tải về "
+        "khoảng 1,2 GB). "
+        "Trên golden set, model này tìm đúng chunk nhiều hơn hẳn e5-small. Câu hỏi được thêm một câu "
+        "instruction, còn chunk thì không.",
+    "intfloat/multilingual-e5-small":
+        "Đây là model mặc định cũ. Model này nhỏ (118M tham số, vector 384 chiều, tải về khoảng 470 MB), "
+        "hiểu tiếng Việt và tiếng Anh, và embed nhanh hơn Qwen3 khoảng 10 lần. Model chỉ đọc tối đa "
+        "512 token và cần tiền tố query: / passage:.",
+    "BAAI/bge-m3":
+        "Đây là model đa ngôn ngữ lớn (568M tham số, vector 1024 chiều, tải về khoảng 2,3 GB). Model đọc "
+        "được tới 8192 token và không cần tiền tố, nhưng embed chậm hơn e5-small khoảng 10 lần.",
+    "AITeamVN/Vietnamese_Embedding":
+        "Đây là bản bge-m3 được fine-tune thêm cho tiếng Việt (tải về khoảng 2,3 GB). License của model "
+        "chưa rõ, nên bạn chỉ nên dùng nó để học và so sánh.",
+}
+
+# Multilingual cross-encoder. BAAI/bge-reranker-v2-m3 ranked the right chunk higher than
+# the old default, cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, with every embedding model we
+# tried (docs/labs/03-models.md). It is bigger (~2.3 GB), so set RERANKER_MODEL in .env to the
+# mMARCO model on a small machine. cross-encoder/ms-marco-MiniLM-L-6-v2 only understands English.
+RERANKER_MODEL = os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
+
+# Cross-encoders that Reranker accepts by name (any other Hugging Face cross-encoder works too).
+RERANKER_MODELS = (
+    "BAAI/bge-reranker-v2-m3",
+    "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2",
+)
+
+# Rerank score threshold (section 4): (threshold, floor) for each reranker.
+#   threshold: chunks scoring below it are dropped from the prompt.
+#   floor:     if every chunk is below the threshold, the top chunk is still kept when it
+#              scores at least the floor. Below the floor the app refuses without calling
+#              the LLM. Scores of different models live on different scales, so each model
+#              has its own pair, tuned on golden_set_all_vi.json (docs/labs/03-models.md).
+RERANK_THRESHOLDS = {
+    "BAAI/bge-reranker-v2-m3": (0.1, 0.03),                    # scores from 0 to 1
+    "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1": (-3.0, -4.8),  # logits, about -10 to 10
+}
+
+# The fixed answer when no chunk passes the floor (the same sentence the prompts ask for).
+NO_ANSWER = "Tài liệu không có thông tin này."
 
 
 def load_markdown_docs(data_dir: Path = DATA_DIR) -> list[Document]:
@@ -208,6 +253,25 @@ def embedding_tokenizer(model_name: str):
     return AutoTokenizer.from_pretrained(model_name)
 
 
+# How many tokens each embedding model reads (sentence-transformers' max_seq_length).
+# Qwen3-Embedding ships no sentence_bert_config.json, so its limit is written here.
+EMBEDDING_MAX_TOKENS = {"Qwen/Qwen3-Embedding-0.6B": 32768}
+
+
+@functools.lru_cache(maxsize=8)
+def embedding_max_tokens(model_name: str) -> int | None:
+    """The model's own token limit, or None when unknown (then the tokenizer's limit is used)."""
+    if model_name in EMBEDDING_MAX_TOKENS:
+        return EMBEDDING_MAX_TOKENS[model_name]
+    try:
+        from huggingface_hub import hf_hub_download
+
+        path = hf_hub_download(model_name, "sentence_bert_config.json")  # cached after the first time
+        return int(json.loads(Path(path).read_text())["max_seq_length"])
+    except Exception:
+        return None
+
+
 def embedding_token_counts(texts: list[str], model_name: str = EMBEDDING_MODEL) -> tuple[list[int], int]:
     """Count tokens with the embedding model's own tokenizer.
 
@@ -215,10 +279,10 @@ def embedding_token_counts(texts: list[str], model_name: str = EMBEDDING_MODEL) 
     "passage: " in front, so that prefix is counted too.
     """
     tokenizer = embedding_tokenizer(model_name)
-    limit = tokenizer.model_max_length
+    limit = embedding_max_tokens(model_name) or tokenizer.model_max_length
     if limit > 100_000:  # some tokenizers store a huge number meaning "not set"
         limit = 512
-    prefix = "passage: " if "e5" in model_name else ""
+    prefix = step01.embedding_prefixes(model_name)[1]  # "passage: " for e5, "" for most others
     ids = tokenizer([prefix + text for text in texts], add_special_tokens=True, verbose=False)["input_ids"]
     return [len(row) for row in ids], limit
 
@@ -376,25 +440,73 @@ class HybridRetriever:
 # Section 4: reranking
 # =============================================================================
 
+# Rerankers that were trained to run in half precision. On a GPU (Apple MPS or CUDA) they
+# load in float16: half the memory and about twice as fast, with the same ranking on the
+# golden set (docs/labs/03-models.md). On a CPU everything stays in float32.
+HALF_PRECISION_RERANKERS = {"BAAI/bge-reranker-v2-m3"}
+
+
+def load_cross_encoder(model_name: str, max_length: int = 512):
+    """Load a cross-encoder from Hugging Face (downloaded once).
+
+    max_length: a (query, chunk) pair longer than this is cut at the end of the chunk.
+    """
+    from sentence_transformers import CrossEncoder
+
+    kwargs = {}
+    if model_name in HALF_PRECISION_RERANKERS and step01.has_gpu():
+        import torch
+
+        kwargs["model_kwargs"] = {"dtype": torch.float16}
+    return CrossEncoder(model_name, max_length=max_length, **kwargs)
+
+
 class Reranker:
     """A cross-encoder reads the query and a chunk *together* and scores how
     well the chunk answers the query. That is far more accurate than comparing
     two separately computed embeddings, but too slow to run on every chunk, so
     we only run it on the top ~20 candidates from hybrid search.
+
+    Any cross-encoder on Hugging Face works, for example the ones in RERANKER_MODELS:
+    BAAI/bge-reranker-v2-m3 (default) or the smaller and faster multilingual mMARCO model.
     """
 
-    def __init__(self, model_name: str = RERANKER_MODEL):
-        from sentence_transformers import CrossEncoder
+    def __init__(self, model_name: str = RERANKER_MODEL, max_length: int = 512):
+        self.model_name = model_name
+        self.model = load_cross_encoder(model_name, max_length)
 
-        self.model = CrossEncoder(model_name)
-
-    def rerank(self, query: str, docs: list[Document], top_n: int = 4) -> list[Document]:
+    def score(self, query: str, docs: list[Document]) -> list[tuple[Document, float]]:
+        """Every (chunk, score) pair, best first."""
         if not docs:
             return []
-        scores = self.model.predict([(query, d.page_content) for d in docs])
-        # zip pairs each score with its doc; sort the pairs by score.
-        ranked = sorted(zip(scores, docs), key=lambda pair: pair[0], reverse=True)
-        return [doc for _score, doc in ranked[:top_n]]
+        scores = self.model.predict([(query, d.page_content) for d in docs], batch_size=16)
+        # zip pairs each doc with its score; sort the pairs by score.
+        return sorted(zip(docs, (float(s) for s in scores)), key=lambda pair: pair[1], reverse=True)
+
+    def rerank(self, query: str, docs: list[Document], top_n: int = 4) -> list[Document]:
+        return [doc for doc, _score in self.score(query, docs)[:top_n]]
+
+
+def apply_rerank_threshold(scored: list[tuple[Document, float]], threshold: float,
+                           floor: float) -> tuple[list[tuple[Document, float]], bool]:
+    """Keep only chunks that score well enough with the reranker.
+
+    scored is a list of (chunk, rerank score), best first.
+    Returns (kept, refused):
+      * chunks scoring at least `threshold` are kept;
+      * if none does, the top chunk is still kept when it scores at least `floor`,
+        so a question with a weak but right chunk is not refused by mistake;
+      * if even the top chunk is below `floor`, nothing is kept and refused is True:
+        the app answers NO_ANSWER without calling the LLM.
+    """
+    if not scored:
+        return [], True
+    kept = [(doc, score) for doc, score in scored if score >= threshold]
+    if kept:
+        return kept, False
+    if scored[0][1] >= floor:
+        return scored[:1], False
+    return [], True
 
 
 class RAGRetriever:
@@ -402,10 +514,10 @@ class RAGRetriever:
     markdown-aware chunks -> hybrid search (20 candidates) -> rerank -> top 4.
     """
 
-    def __init__(self, embeddings=None):
+    def __init__(self, embeddings=None, reranker_model: str = RERANKER_MODEL):
         self.chunks = chunk_markdown_aware(load_markdown_docs())
         self.hybrid = HybridRetriever(self.chunks, embeddings)
-        self.reranker = Reranker()
+        self.reranker = Reranker(reranker_model)
 
     def search(self, query: str, k: int = 4) -> list[Document]:
         candidates = self.hybrid.search(query, k=20, candidates=20)
@@ -512,38 +624,140 @@ def answer_with_citations(question: str, chunks: list[Document], client=None) ->
 # Section 6: retrieval metrics
 # =============================================================================
 
-def evaluate_retrieval(search_fn, golden_set: list[dict], k: int = 4) -> dict:
+# Golden-set categories with no evidence to find: the right behaviour is to refuse
+# (not_in_docs), to ignore planted instructions (injection, whose test lesson in data/_test
+# is only loaded with RAG_INCLUDE_TEST_DATA=1) or to answer without the documents
+# (no_retrieval, small talk). They are left out of recall/MRR and used for refusal rates.
+NO_EVIDENCE_CATEGORIES = ("not_in_docs", "injection", "no_retrieval")
+
+
+def evidence_pieces(item: dict) -> list[str]:
+    """All evidence snippets of a question: "evidence_all" for multi-hop questions,
+    otherwise just "evidence" (an empty list when the question has none)."""
+    pieces = item.get("evidence_all") or [item.get("evidence") or ""]
+    return [p for p in pieces if p]
+
+
+def is_scored(item: dict) -> bool:
+    """True when the question counts for recall/MRR: it has evidence and is not in
+    one of the NO_EVIDENCE_CATEGORIES."""
+    return bool(evidence_pieces(item)) and item.get("category") not in NO_EVIDENCE_CATEGORIES
+
+
+def _contains(doc: Document, piece: str) -> bool:
+    return piece.lower() in doc.page_content.lower()
+
+
+def score_ranking(results: list[Document], pieces: list[str], k: int = 4) -> dict:
+    """Retrieval scores of one ranked list for one question.
+
+    rank:       position (1, 2, ...) of the first chunk holding any evidence piece, or None.
+    recall@n:   share of the evidence pieces found in the top n chunks
+                (0 or 1 for a normal question, 0, 0.5 or 1 for a two-piece multi-hop question).
+    ndcg@10:    like recall@10 but a piece found lower down counts less (1 / log2(rank + 1)),
+                divided by the best possible value, so 1.0 means "every piece as high as possible".
+    """
+    import math
+
+    first_rank = {}  # evidence piece -> rank of the first chunk that holds it
+    for rank, doc in enumerate(results, start=1):
+        for piece in pieces:
+            if piece not in first_rank and _contains(doc, piece):
+                first_rank[piece] = rank
+    rank = min(first_rank.values()) if first_rank else None
+    row = {"rank": rank, "hit@k": int(rank is not None and rank <= k),
+           "rr@k": 1.0 / rank if rank is not None and rank <= k else 0.0}
+    for n in (1, 5, 10):
+        row[f"recall@{n}"] = sum(r <= n for r in first_rank.values()) / len(pieces)
+    # nDCG@10: each chunk gains 1 point for every piece it is the first to hold.
+    dcg = sum(1 / math.log2(r + 1) for r in first_rank.values() if r <= 10)
+    ideal = sum(1 / math.log2(i + 1) for i in range(1, min(len(pieces), 10) + 1))
+    row["ndcg@10"] = min(1.0, dcg / ideal)
+    return row
+
+
+METRIC_KEYS = ("hit@k", "rr@k", "recall@1", "recall@5", "recall@10", "ndcg@10")
+
+
+def _averages(rows: list[dict]) -> dict:
+    out = {"n": len(rows)}
+    for key in METRIC_KEYS:
+        out[key] = sum(r[key] for r in rows) / len(rows) if rows else None
+    return out
+
+
+def evaluate_retrieval(search_fn, golden_set: list[dict], k: int = 4, depth: int | None = None) -> dict:
     """Score a search function against the golden set, with no LLM calls.
 
-    search_fn is any function that takes (query, k) and returns Documents.
-    For each answerable question we check whether a retrieved chunk contains
-    the "evidence" text from the golden set.
+    search_fn is any function that takes (query, k) and returns Documents, best first.
+    It is called once per question with k = depth (default max(k, 10)), and every
+    score below is read from that one list. A question counts when it has evidence
+    and is not in NO_EVIDENCE_CATEGORIES (see is_scored).
 
     - hit_rate@k: share of questions where the evidence is in the top k.
-    - MRR (mean reciprocal rank): 1 if it's ranked 1st, 1/2 if 2nd, ... 0 if missing.
-      Rewards putting the right chunk near the top, which matters because
-      models pay most attention to the first chunks.
+    - MRR (mean reciprocal rank): 1 if it's ranked 1st, 1/2 if 2nd, ... 0 if missing
+      (counted inside the top k). Rewards putting the right chunk near the top, which
+      matters because models pay most attention to the first chunks.
+    - recall@1/5/10: share of evidence pieces found in the top 1, 5 or 10 chunks.
+      Same as hit rate for one-piece questions; multi-hop questions get partial credit.
+    - ndcg@10: recall@10 that also rewards putting the pieces near the top.
+    - by_category / by_tag: the same averages for each "category" and each tag, to see
+      where retrieval is weak (for example cross_lingual).
+    - rows: one row per scored question, to look at single questions.
     """
-    hits, reciprocal_ranks, misses = 0, [], []
-    answerable = [q for q in golden_set if q["evidence"]]
-    for item in answerable:
-        results = search_fn(item["question"], k)
-        rank = next(
-            (i for i, doc in enumerate(results, start=1)
-             if item["evidence"].lower() in doc.page_content.lower()),
-            None,  # default when no chunk matches
-        )
-        if rank is None:
-            reciprocal_ranks.append(0.0)
+    depth = depth or max(k, 10)
+    rows, misses = [], []
+    for item in golden_set:
+        if not is_scored(item):
+            continue
+        results = list(search_fn(item["question"], depth))
+        row = score_ranking(results, evidence_pieces(item), k)
+        row.update(id=item.get("id", ""), question=item["question"],
+                   category=item.get("category", ""), tags=list(item.get("tags", [])))
+        rows.append(row)
+        if not row["hit@k"]:
             misses.append(item["question"])
-        else:
-            hits += 1
-            reciprocal_ranks.append(1.0 / rank)
+
+    totals = _averages(rows)
+    by_category = {c: _averages([r for r in rows if r["category"] == c])
+                   for c in dict.fromkeys(r["category"] for r in rows if r["category"])}
+    by_tag = {t: _averages([r for r in rows if t in r["tags"]])
+              for t in dict.fromkeys(t for r in rows for t in r["tags"])}
+    n = max(len(rows), 1)  # avoid dividing by zero when nothing is scored
     return {
-        "hit_rate": hits / len(answerable),
-        "mrr": sum(reciprocal_ranks) / len(answerable),
+        # The two original keys, kept so the pages that use them don't change.
+        "hit_rate": sum(r["hit@k"] for r in rows) / n,
+        "mrr": sum(r["rr@k"] for r in rows) / n,
         "misses": misses,
+        "recall@1": totals["recall@1"], "recall@5": totals["recall@5"],
+        "recall@10": totals["recall@10"], "ndcg@10": totals["ndcg@10"],
+        "questions": len(rows), "k": k,
+        "by_category": by_category, "by_tag": by_tag, "rows": rows,
     }
+
+
+def validate_evidence(golden_set: list[dict], docs: list[Document],
+                      chunks: list[Document] | None = None) -> dict:
+    """Check that every evidence snippet really is in the corpus (like lean-rag's loader).
+
+    Returns {"missing": [...], "split": [...]}:
+      missing: (id, snippet) pairs found in no document. For a scored question this is a
+               golden-set bug: the question can never count as found.
+      split:   (id, snippet) pairs that are in a document but inside no single chunk
+               (cut by a chunk boundary), so they can't be found with this chunking.
+    Matching is case-insensitive, the same as the metrics.
+    """
+    corpus = [d.page_content.lower() for d in docs]
+    chunk_texts = [c.page_content.lower() for c in chunks] if chunks is not None else None
+    missing, split = [], []
+    for item in golden_set:
+        for piece in evidence_pieces(item):
+            low = piece.lower()
+            if not any(low in text for text in corpus):
+                missing.append((item.get("id", item["question"]), piece, item.get("category", "")))
+            elif chunk_texts is not None and not any(low in text for text in chunk_texts):
+                split.append((item.get("id", item["question"]), piece, item.get("category", "")))
+    return {"missing": missing, "split": split}
 
 
 def print_metrics(name: str, metrics: dict) -> None:

@@ -24,7 +24,7 @@ import streamlit as st
 import rag_lib
 import rag_trace
 from rag_trace import Tracer, chunk_ref, mask_pii, normalize
-from ui_help import HELP
+from ui_help import HELP, embedding_model_picker
 from app_02_chunking import (
     STRATEGIES,
     cached_documents,
@@ -536,8 +536,7 @@ def page_08_logging():
         reranker_name = st.selectbox("Cross-encoder (reranker)", list(RERANKERS), disabled=not use_rerank,
                                      help=HELP["reranker"])
         budget = st.number_input("Giới hạn context (ký tự)", 300, 20000, 6000, step=300, help=HELP_BUDGET)
-        embedding = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                  help=HELP["embedding_model"])
+        embedding = embedding_model_picker()
         st.subheader("LLM")
         use_llm = st.checkbox("Gọi LLM (thêm span generate)", value=False, help=HELP_USE_LLM)
         providers = ["ollama", "anthropic"]

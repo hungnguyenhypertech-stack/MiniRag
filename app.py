@@ -32,7 +32,7 @@ import streamlit as st
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
 import vector_db  # vector DB Qdrant, xem vector_db.py
-from ui_help import HELP, show_glossary  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, show_glossary  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 
 # File bài học tên là "01_minimal_rag.py". Lệnh "import" bình thường không nhận tên
 # module bắt đầu bằng chữ số, nên phải nạp bằng importlib. Nhờ vậy giao diện dùng lại
@@ -115,8 +115,7 @@ def page_01_minimal_rag():
         chunk_overlap = st.number_input("Chunk overlap (số ký tự lặp lại giữa hai chunk liền nhau)",
                                         0, 1000, 100, step=50, help=HELP["overlap"])
         k = st.slider("Số chunk lấy về (k)", 1, 10, 4, help=HELP["k_01"])
-        embedding_model = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                        help=HELP["embedding_model"])
+        embedding_model = embedding_model_picker()
         # Đã thêm hoặc sửa file trong data/? Nút này xoá index đang cache,
         # câu hỏi tiếp theo sẽ load, chia chunk và embed lại từ đầu.
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):

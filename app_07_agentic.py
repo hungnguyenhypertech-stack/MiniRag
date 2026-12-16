@@ -45,7 +45,7 @@ from langgraph.graph import END, START, StateGraph
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
 from app_02_chunking import (
     STRATEGIES,
@@ -693,8 +693,7 @@ def page_07_agentic():
                                  help=HELP["use_rerank"])
         reranker_name = st.selectbox("Cross-encoder (reranker)", list(RERANKERS), disabled=not use_rerank,
                                      help=HELP["reranker"])
-        model_name = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                   help=HELP["embedding_model"])
+        model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()

@@ -90,6 +90,8 @@ Kiểm tra Ollama có chạy không, model trong `.env` có trong `ollama list` 
 
 ## Cấp 2. Nền đo lường (M, 2 đến 3 ngày)
 
+> **Trạng thái (16/12/2026): làm được một phần.** Đã có golden set 60 câu (2.1), các chỉ số ở mục 2.2 kèm bảng theo category và tag, `eval_cli.py` với chế độ `--retrieval-only`, `--compare latest` và bước kiểm tra evidence khi nạp (2.4), cùng baseline retrieval chạy hai lần trong [labs/00-baseline.md](labs/00-baseline.md) (2.5, phần retrieval). Còn thiếu: judge phải trích dẫn (2.3) và baseline ở chế độ đầy đủ. Chế độ đầy đủ đã có trong script nhưng mới chạy thử trên vài câu.
+
 Đây là cấp quan trọng nhất. Từ cấp 3 trở đi, mọi quyết định đều dựa vào số đo ở đây.
 
 ### 2.1 Một golden set chung khoảng 60 câu
@@ -133,6 +135,8 @@ Chạy cấu hình hiện tại (chiến lược C, hybrid, rerank, top 4) hai l
 ---
 
 ## Cấp 3. Thử model mạnh hơn (S đến M, 1 đến 2 ngày)
+
+> **Trạng thái (16/12/2026): đã xong.** Kết quả nằm trong [labs/03-models.md](labs/03-models.md). Mặc định mới là `Qwen/Qwen3-Embedding-0.6B` và `BAAI/bge-reranker-v2-m3` (float16 khi có GPU), với ngưỡng giữ chunk 0,1 và mức sàn 0,03. So với mặc định cũ, recall@5 tăng từ 0,823 lên 0,875 và MRR@4 từ 0,644 lên 0,717.
 
 ### 3.1 So sánh embedding model
 

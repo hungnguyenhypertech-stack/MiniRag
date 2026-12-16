@@ -26,11 +26,11 @@ from rag_lib import (
 
 chunks = chunk_markdown_aware(load_markdown_docs())
 hybrid = HybridRetriever(chunks, get_embeddings())
-reranker = Reranker()  # downloads ~90 MB the first time
+reranker = Reranker()  # BAAI/bge-reranker-v2-m3, downloads ~2.3 GB the first time
 golden = load_golden_set()  # golden_set_vi.json
-# Note: the default reranker (ms-marco-MiniLM) was trained on English. For the
-# Vietnamese lessons, a multilingual one such as "BAAI/bge-reranker-v2-m3"
-# (set RERANKER_MODEL in rag_lib.py) should do better. We'll compare in step 04.
+# Note: the default reranker is set by RERANKER_MODEL (in .env or rag_lib.py). The
+# smaller cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 is faster; docs/labs/03-models.md
+# compares the two on the 60-question golden set.
 
 
 def hybrid_then_rerank(query: str, k: int = 4):

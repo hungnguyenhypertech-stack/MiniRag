@@ -29,7 +29,7 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, rerank_threshold_controls  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
 from app_02_chunking import (
     STRATEGIES,
@@ -230,15 +230,30 @@ def link_markers(answer: str, sources) -> str:
 # --- Chạy pipeline ---------------------------------------------------------------
 
 def retrieve(question, store, index, reranker, candidates: int, rrf_k: int, k: int):
-    """Hybrid search lấy ứng viên, rồi rerank (nếu có), giữ top k. Giống trang 04."""
+    """Hybrid search lấy ứng viên, rồi rerank (nếu có), giữ top k. Giống trang 04.
+    Trả về danh sách (chunk, nhãn điểm dạng chữ), ví dụ "rerank 0.812"."""
+    found, _ = retrieve_with_threshold(question, store, index, reranker, candidates, rrf_k, k)
+    return found
+
+
+def retrieve_with_threshold(question, store, index, reranker, candidates: int, rrf_k: int, k: int,
+                            threshold: float | None = None, floor: float | None = None):
+    """Giống retrieve(), thêm ngưỡng điểm rerank (rag_lib.apply_rerank_threshold).
+
+    Trả về (found, refused). Khi refused là True thì found rỗng: chunk đầu có điểm dưới mức
+    sàn, nên trang trả lời rag_lib.NO_ANSWER mà không gọi LLM. Không rerank hoặc không đặt
+    ngưỡng thì refused luôn là False."""
     bm25_results = index.search_with_scores(question, k=candidates)
     vector_results = store.similarity_search_with_score(question, k=candidates)
     fused = fuse_with_details(vector_results, bm25_results, rrf_k)[:candidates]
     hybrid_docs = [row["doc"] for row in fused]
     if reranker is None:
-        return [(doc, f"RRF {row['rrf']:.4f}") for doc, row in zip(hybrid_docs, fused)][:k]
-    reranked = rerank_with_scores(reranker, question, hybrid_docs)
-    return [(doc, f"rerank {score:.3f}") for doc, score in reranked[:k]]
+        return [(doc, f"RRF {row['rrf']:.4f}") for doc, row in zip(hybrid_docs, fused)][:k], False
+    reranked = rerank_with_scores(reranker, question, hybrid_docs)[:k]
+    refused = False
+    if threshold is not None:
+        reranked, refused = rag_lib.apply_rerank_threshold(reranked, threshold, floor)
+    return [(doc, f"rerank {score:.3f}") for doc, score in reranked], refused
 
 
 def call_llm(provider: str, model: str, question: str, sources) -> dict:
@@ -263,6 +278,14 @@ def call_llm(provider: str, model: str, question: str, sources) -> dict:
             "tokens_in": usage.get("input_tokens", "?"), "tokens_out": usage.get("output_tokens", "?"),
             "user_message": user_message, "dropped_chunks": dropped, "prompt_tokens": prompt_tokens,
             "num_ctx": step01.ANSWER_NUM_CTX if provider == "ollama" else None, "near_limit": near_limit}
+
+
+def refusal_without_llm(floor: float) -> dict:
+    """Kết quả "giả" của call_llm khi app từ chối vì điểm rerank dưới mức sàn: không gọi LLM."""
+    return {"raw": rag_lib.NO_ANSWER, "seconds": 0.0, "tokens_in": 0, "tokens_out": 0,
+            "user_message": f"(Không gửi gì: chunk đầu có điểm rerank dưới mức sàn {floor}.)",
+            "dropped_chunks": [], "prompt_tokens": None, "num_ctx": None, "near_limit": False,
+            "refused_by_threshold": True}
 
 
 def show_context_warnings(llm: dict) -> None:
@@ -329,8 +352,8 @@ def page_05_citations():
                                  help=HELP["use_rerank"])
         reranker_name = st.selectbox("Cross-encoder (reranker)", list(RERANKERS), disabled=not use_rerank,
                                      help=HELP["reranker"])
-        model_name = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                   help=HELP["embedding_model"])
+        rerank_threshold, rerank_floor = rerank_threshold_controls(reranker_name, disabled=not use_rerank)
+        model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()
@@ -386,14 +409,18 @@ def page_05_citations():
                     st.error(f"Không tải được cross-encoder '{reranker_name}': {error}")
                     return
         start = time.perf_counter()
-        found = retrieve(question, store, index, reranker, candidates, rrf_k, k)
+        found, refused = retrieve_with_threshold(question, store, index, reranker, candidates, rrf_k, k,
+                                                 rerank_threshold, rerank_floor)
         retrieve_ms = (time.perf_counter() - start) * 1000
         sources = [doc for doc, score in found]
 
         # ---------- 5 · GENERATE ----------
         with st.spinner(f"Đang hỏi {provider} ({model})..."):
             try:
-                if native:
+                if refused:
+                    # Chunk đầu dưới mức sàn: trả lời câu cố định, không tốn một lần gọi LLM.
+                    llm = refusal_without_llm(rerank_floor)
+                elif native:
                     start = time.perf_counter()
                     result = rag_lib.answer_with_citations(question, sources)
                     llm = {"native": result, "seconds": time.perf_counter() - start}
@@ -446,6 +473,11 @@ def show_run(run: dict, threshold: float):
             with st.container(height=150):
                 st.text(doc.page_content)
 
+    if llm.get("refused_by_threshold"):
+        st.warning(f"Không chunk nào đủ điểm rerank, nên app trả lời “{rag_lib.NO_ANSWER}” "
+                   "mà không gọi LLM. Muốn LLM vẫn trả lời thì tắt ô **Từ chối khi điểm rerank quá thấp** "
+                   "hoặc hạ mức sàn ở thanh bên.")
+        return
     if "native" in llm:
         show_native(llm, sources)
         return

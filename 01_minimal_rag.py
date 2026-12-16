@@ -37,9 +37,11 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 CLAUDE_MODEL = os.getenv("RAG_CLAUDE_MODEL", "claude-opus-5-5")
 
 # The embedding model turns text into vectors (step 3).
-# multilingual-e5-small understands Vietnamese and English (~470 MB download).
-# For English-only data, BAAI/bge-small-en-v1.5 is smaller (~130 MB).
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
+# Qwen3-Embedding-0.6B understands Vietnamese and English (~1.2 GB download). It found the
+# right chunk far more often than the old default, intfloat/multilingual-e5-small (~470 MB),
+# on the 60-question golden set: see docs/labs/03-models.md. Set EMBEDDING_MODEL in .env
+# to go back to e5-small on a small machine.
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "Qwen/Qwen3-Embedding-0.6B")
 
 # How many tokens Ollama may read for one answer (prompt + answer together).
 # If the prompt is longer, Ollama silently drops the start of it, with no error.
@@ -115,17 +117,57 @@ def chunk_documents(docs: list[Document]) -> list[Document]:
 # An embedding model turns text into a vector (a list of numbers) so that
 # texts with similar meaning end up close together. The vector store keeps
 # (vector, chunk) pairs and can find the nearest ones to a query vector.
+# Some embedding models were trained with a label in front of the text, and work
+# worse without it. Each model family needs its own labels:
+#   * E5 (intfloat/multilingual-e5-*): "query: " for questions, "passage: " for chunks.
+#   * Qwen3-Embedding: an instruction for questions only, chunks get nothing.
+#     The Qwen team reports 1-5% better retrieval with an instruction written for the task.
+#   * bge-m3 and models fine-tuned from it (AITeamVN/Vietnamese_Embedding): no labels.
+QWEN3_QUERY_INSTRUCTION = (
+    "Instruct: Given a question about math or machine-learning lessons, "
+    "retrieve the lesson passages that answer it\nQuery: "
+)
+
+
+def embedding_prefixes(model_name: str) -> tuple[str, str]:
+    """Return (query prefix, passage prefix) for an embedding model. Empty strings mean none."""
+    name = model_name.lower()
+    if re.search(r"(^|[/_-])e5[-_]", name):  # multilingual-e5-small, e5-base-v2, ...
+        return "query: ", "passage: "
+    if "qwen3-embedding" in name:
+        return QWEN3_QUERY_INSTRUCTION, ""
+    return "", ""
+
+
+def has_gpu() -> bool:
+    """True on an Apple Silicon GPU (MPS) or an NVIDIA GPU (CUDA)."""
+    import torch
+
+    return torch.cuda.is_available() or torch.backends.mps.is_available()
+
+
 def get_embeddings(model_name: str = EMBEDDING_MODEL) -> HuggingFaceEmbeddings:
-    """Load the embedding model. It runs locally and is free (downloaded once)."""
-    if "e5" in model_name:
-        # E5 models were trained with these labels in front of the text.
-        return HuggingFaceEmbeddings(
-            model_name=model_name,
-            encode_kwargs={"normalize_embeddings": True, "prompt": "passage: "},
-            query_encode_kwargs={"normalize_embeddings": True, "prompt": "query: "},
-        )
-    return HuggingFaceEmbeddings(model_name=model_name,
-                                 encode_kwargs={"normalize_embeddings": True})
+    """Load the embedding model. It runs locally and is free (downloaded once).
+
+    The labels from embedding_prefixes() are added here, so every page and the
+    vector DB get them without thinking about it.
+    """
+    model_kwargs = {}
+    if not has_gpu():
+        # Qwen3-Embedding is stored in bfloat16. On a CPU that is ~17x slower than float32
+        # (measured: 3.4 s vs 0.2 s per chunk), so on CPU every model runs in float32.
+        import torch
+
+        model_kwargs["model_kwargs"] = {"dtype": torch.float32}
+    query_prefix, passage_prefix = embedding_prefixes(model_name)
+    encode = {"normalize_embeddings": True}
+    query_encode = {"normalize_embeddings": True}
+    if passage_prefix:
+        encode["prompt"] = passage_prefix
+    if query_prefix:
+        query_encode["prompt"] = query_prefix
+    return HuggingFaceEmbeddings(model_name=model_name, encode_kwargs=encode,
+                                 query_encode_kwargs=query_encode, model_kwargs=model_kwargs)
 
 
 def build_index(chunks: list[Document], model_name: str = EMBEDDING_MODEL) -> InMemoryVectorStore:

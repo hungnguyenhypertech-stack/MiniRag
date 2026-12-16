@@ -22,7 +22,7 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 import vector_db
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu nào, chia chunk thế nào,
 # và các vector store có cache (để không phải embed hai lần với cùng thiết lập).
@@ -168,8 +168,7 @@ def page_03_hybrid():
                                help=HELP["candidates_03"])
         rrf_k = st.number_input("Hằng số RRF (k trong 1 / (k + hạng))", 1, 200, 60,
                                 help=HELP["rrf_k"])
-        model_name = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                   help=HELP["embedding_model"])
+        model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()

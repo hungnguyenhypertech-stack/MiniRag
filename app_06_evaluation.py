@@ -32,7 +32,7 @@ from langchain_ollama import ChatOllama
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics, rerank_threshold_controls  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
 from app_02_chunking import (
     STRATEGIES,
@@ -47,7 +47,8 @@ from app_02_chunking import (
 from app_03_hybrid import cached_bm25, first_rank, has_expected, short
 from app_04_reranking import RERANKERS, cached_reranker
 # Dùng lại retrieve, prompt có trích dẫn và phần kiểm tra trích dẫn của trang 05.
-from app_05_citations import CITATION_PROMPT, call_llm, check_sentences, format_sources, retrieve
+from app_05_citations import (CITATION_PROMPT, call_llm, check_sentences, format_sources,
+                              refusal_without_llm, retrieve_with_threshold)
 
 # Thư mục lưu kết quả của từng lần chạy.
 EVAL_DIR = Path(__file__).parent / "eval_runs"
@@ -136,10 +137,12 @@ def evaluate_question(item: dict, setup: dict) -> dict:
 
     # ---- Retrieval ----
     start = time.perf_counter()
-    found = retrieve(question, setup["store"], setup["index"], setup["reranker"],
-                     setup["candidates"], setup["rrf_k"], setup["k"])
+    found, refused_early = retrieve_with_threshold(
+        question, setup["store"], setup["index"], setup["reranker"], setup["candidates"],
+        setup["rrf_k"], setup["k"], setup.get("rerank_threshold"), setup.get("rerank_floor"))
     row["retrieve_ms"] = round((time.perf_counter() - start) * 1000)
     sources = [doc for doc, score in found]
+    row["refused_by_threshold"] = refused_early
     rank = first_rank(sources, evidence) if evidence else None
     row["rank"] = rank
     row["hit_at_1"] = int(rank == 1) if evidence else None
@@ -152,7 +155,11 @@ def evaluate_question(item: dict, setup: dict) -> dict:
         return {"row": row, "detail": detail}
 
     # ---- Generate (giống bước 05) ----
-    llm = call_llm(setup["provider"], setup["model"], question, sources)
+    # Điểm rerank dưới mức sàn: trả lời câu cố định, không gọi LLM (bước 3.3 của UPGRADE_PLAN).
+    if refused_early:
+        llm = refusal_without_llm(setup.get("rerank_floor"))
+    else:
+        llm = call_llm(setup["provider"], setup["model"], question, sources)
     answer = llm["raw"] or ""
     row["answer"] = answer
     row["generate_s"] = round(llm["seconds"], 1)
@@ -232,6 +239,8 @@ def summarize(rows: list[dict], seconds: float) -> dict:
 def config_label(config: dict) -> str:
     """Một dòng ngắn mô tả cấu hình, dùng trong bảng so sánh."""
     rerank = config["rerank"].split("/")[-1] if config["rerank"] else "không rerank"
+    if config.get("rerank_threshold") is not None:  # các lần chạy cũ không có khoá này
+        rerank += f" (sàn {config['rerank_floor']})"
     answer = config["model"] or "chỉ retrieval"
     return f"{config['strategy'][:1]} · size {config['size']} · k {config['k']} · {rerank} · {answer}"
 
@@ -380,8 +389,8 @@ def page_06_evaluation():
                                  help=HELP["use_rerank"])
         reranker_name = st.selectbox("Cross-encoder (reranker)", list(RERANKERS), disabled=not use_rerank,
                                      help=HELP["reranker"])
-        model_name = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                   help=HELP["embedding_model"])
+        rerank_threshold, rerank_floor = rerank_threshold_controls(reranker_name, disabled=not use_rerank)
+        model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()
@@ -447,7 +456,8 @@ def page_06_evaluation():
                   "provider": None if retrieval_only else provider,
                   "model": None if retrieval_only else model,
                   "judge_model": None if retrieval_only else judge_model,
-                  "threshold": threshold, "questions": len(picked)}
+                  "threshold": threshold, "questions": len(picked),
+                  "rerank_threshold": rerank_threshold, "rerank_floor": rerank_floor}
         run = run_evaluation(picked, config)
         if run:
             st.session_state["eval_run"] = run
@@ -480,7 +490,8 @@ def run_evaluation(picked: list[dict], config: dict) -> dict | None:
 
     setup = {"store": store, "index": index, "reranker": reranker, "candidates": c["candidates"],
              "rrf_k": c["rrf_k"], "k": c["k"], "provider": c["provider"], "model": c["model"],
-             "judge_model": c["judge_model"], "threshold": c["threshold"]}
+             "judge_model": c["judge_model"], "threshold": c["threshold"],
+             "rerank_threshold": c.get("rerank_threshold"), "rerank_floor": c.get("rerank_floor")}
     progress = st.progress(0.0)
     rows, details = [], []
     for n, item in enumerate(picked, start=1):

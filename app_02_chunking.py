@@ -33,7 +33,7 @@ from langchain_ollama import ChatOllama
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 import vector_db  # vector DB Qdrant, xem vector_db.py
 
 # 01_minimal_rag.py có sẵn hàm đọc thư mục data/ (kể cả các bài học HTML)
@@ -466,8 +466,7 @@ def page_02_chunking():
         fixed_size = st.number_input("Kích thước chunk cho A (cố định)", 50, 3000, 300, step=50,
                                      help=HELP["fixed_size"])
         k = st.slider("Số chunk lấy về (k)", 1, 10, 3, help=HELP["k_02"])
-        model_name = st.text_input("Embedding model (Hugging Face)", step01.EMBEDDING_MODEL,
-                                   help=HELP["embedding_model"])
+        model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()
