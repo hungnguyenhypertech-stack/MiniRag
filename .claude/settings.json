@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "lucian-uxui": {
+      "source": { "source": "github", "repo": "Seokwoooo/lucian-uxui" }
+    }
+  },
+  "enabledPlugins": {
+    "lucian-uxui@lucian-uxui": true
+  }
+}
