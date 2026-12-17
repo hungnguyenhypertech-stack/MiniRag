@@ -1,0 +1,29 @@
+.data-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:stretch}
+.data-top .info-card{min-width:0}
+.data-top .info-card p{overflow-wrap:anywhere}
+.data-top a.mono{color:var(--ux-accent)}
+.data-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:6px}
+.data-acts a.btn{text-decoration:none}
+.data-log{margin:0;padding:8px 10px;border-radius:10px;background:var(--ux-surface-2);font-family:var(--app-mono);font-size:11px;color:var(--ux-ink-2);white-space:pre-wrap;max-height:110px;overflow:auto}
+.data-golden{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.data-golden li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.data-golden .health-dot{width:8px;height:8px;animation:none}
+.data-golden small{flex-basis:100%;padding-left:16px;font-size:11.5px}
+.data-add{gap:12px}
+.data-opts{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 20px}
+.data-opts label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--ux-ink-2)}
+.data-opts .select{min-width:320px}
+.data-opts .data-check{flex-direction:row;align-items:center;gap:8px;height:34px}
+.data-check input{accent-color:var(--ux-accent)}
+.data-url{display:flex;gap:10px}
+.data-url .select{flex:1;min-width:0}
+.data-filter{width:100%;margin-bottom:4px}
+.data-row{display:flex;align-items:center;gap:2px}
+.data-row>button:first-child{flex:1;min-width:0}
+.data-row>button:first-child span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.data-row>button:first-child:disabled{opacity:.55;cursor:default}
+.kb-list .data-del{flex:none;width:30px;height:30px;padding:0;display:grid;place-items:center;justify-content:center;border-radius:9px;color:var(--ux-ink-3);opacity:.5;transition:opacity .2s,background .2s,color .2s}
+.data-row:hover .data-del,.data-del:focus-visible{opacity:1}
+.kb-list .data-del:hover{background:color-mix(in srgb,var(--ux-danger) 12%,transparent);color:var(--ux-danger)}
+.data-del svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:760px){.data-opts .select{min-width:0;width:100%}.data-opts label:first-child{flex:1 1 100%}.data-url{flex-direction:column}}

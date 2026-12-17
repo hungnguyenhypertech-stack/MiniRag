@@ -5,6 +5,7 @@ import { getJSON } from "../lib/api";
 import { SlopeChart } from "../lucian/SlopeChart";
 import { Stats } from "../lucian/Stats";
 import { onJobDone, restore, startJob, useJob } from "./evalJobs";
+import { GoldenWarning, refreshGolden } from "./golden";
 import { ms, nodeLabel, num, pct } from "./nodes";
 import "./eval.css";
 
@@ -47,7 +48,8 @@ export function Eval() {
   const loadRuns = () => getJSON<{ runs: EvalRun[] }>("/api/eval/runs?limit=200").then((d) => { setRuns(d.runs); setError(""); })
     .catch(() => setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không."));
   useEffect(() => { getJSON<Online>(`/api/metrics/online?days=${days}`).then(setOnline).catch(() => setOnline(null)); }, [days]);
-  useEffect(() => { loadRuns(); restore(); return onJobDone(loadRuns); }, []);
+  // The golden set status is checked again on every visit: data/ may have changed in the meantime.
+  useEffect(() => { loadRuns(); restore(); refreshGolden(); return onJobDone(loadRuns); }, []);
   useEffect(() => {
     if (pick.length !== 2) { setCmp(null); return; }
     const [b, a] = pick.map((id) => runs.find((r) => r.eval_run_id === id)!).sort((x, y) => y.created_at.localeCompare(x.created_at));
@@ -68,6 +70,7 @@ export function Eval() {
 
   return (
     <div className="page eval">
+      <GoldenWarning />
       <section>
         <div className="eval-head">
           <h2>Các lần chạy thật</h2>

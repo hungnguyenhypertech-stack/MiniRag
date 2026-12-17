@@ -50,7 +50,7 @@ export async function restore() {
   restored = true;
   try {
     const d = await getJSON<{ jobs: Job[] }>("/api/jobs");
-    const running = d.jobs.find((j) => j.status === "running");
+    const running = d.jobs.find((j) => j.status === "running" && j.kind !== "index");  // index jobs belong to Dữ liệu
     if (running) { job = running; emit(); poll(); }
   } catch { /* the API is not up yet */ }
 }

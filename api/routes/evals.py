@@ -129,7 +129,8 @@ class EvalRequest(BaseModel):
 def _busy():
     job = jobs.running()
     if job:
-        raise HTTPException(409, f"Một eval run khác đang chạy ({job['label']}). Chờ nó xong rồi chạy tiếp.")
+        what = "Đang cập nhật index tài liệu" if job["kind"] == "index" else "Một eval run khác đang chạy"
+        raise HTTPException(409, f"{what} ({job['label']}). Chờ nó xong rồi chạy tiếp.")
 
 
 @router.post("/eval/runs")

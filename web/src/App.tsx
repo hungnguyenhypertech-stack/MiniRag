@@ -8,12 +8,14 @@ import { useTheme } from "./lib/theme";
 import { Chat } from "./screens/Chat";
 import { newConversation } from "./screens/chatStore";
 import { startJob } from "./screens/evalJobs";
+import { Data } from "./screens/Data";
 import { Eval } from "./screens/Eval";
-import { Agents, HealthPage, Knowledge } from "./screens/Info";
+import { refreshGolden, useGolden } from "./screens/golden";
+import { Agents, HealthPage } from "./screens/Info";
 import { RunDetail } from "./screens/RunDetail";
 import { Runs } from "./screens/Runs";
 
-const GROUPS: NavGroup[] = [
+const groups = (dataBadge?: string): NavGroup[] => [
   {
     title: "Agent RAG",
     items: [
@@ -21,7 +23,7 @@ const GROUPS: NavGroup[] = [
       { to: "/runs", label: "Nhật ký chạy", icon: icons.runs },
       { to: "/eval", label: "Đánh giá", icon: icons.eval },
       { to: "/agents", label: "Agent", icon: icons.agents },
-      { to: "/knowledge", label: "Tài liệu", icon: icons.docs },
+      { to: "/data", label: "Dữ liệu", icon: icons.docs, badge: dataBadge },
       { to: "/health", label: "Tình trạng", icon: icons.health },
     ],
   },
@@ -33,7 +35,7 @@ const TITLES: [RegExp, string, string][] = [
   [/^\/runs/, "Nhật ký chạy", "MiniRag"],
   [/^\/eval/, "Đánh giá", "MiniRag"],
   [/^\/agents/, "Các bước của agent", "MiniRag"],
-  [/^\/knowledge/, "Tài liệu", "MiniRag"],
+  [/^\/data/, "Dữ liệu và golden set", "MiniRag"],
   [/^\/health/, "Tình trạng hệ thống", "MiniRag"],
 ];
 
@@ -43,12 +45,16 @@ export default function App() {
   const navigate = useNavigate();
   const [, title, crumb] = TITLES.find(([re]) => re.test(location.pathname)) ?? [/./, "MiniRag", ""];
   const toggle = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
+  // The "!" on Dữ liệu tells that the golden sets no longer match the documents.
+  const golden = useGolden();
+  const GROUPS = groups(golden && golden.state !== "ok" ? "!" : undefined);
 
   const commands: Command[] = [
     ...GROUPS.flatMap((g) => g.items.map((i) => ({ group: "Đi tới", name: i.label, icon: "doc" as const, color: "linear-gradient(140deg,#8B6CFF,#5B8CFF)", run: () => navigate(i.to) }))),
     { group: "Lệnh", name: "Hỏi câu mới", icon: "plus", run: () => { newConversation(); navigate("/chat"); } },
     { group: "Lệnh", name: "Đổi sáng / tối", icon: "moon", run: toggle },
     { group: "Lệnh", name: "Chạy eval retrieval", icon: "chart", run: () => { startJob("retrieval"); navigate("/eval"); } },
+    { group: "Lệnh", name: "Kiểm tra lại golden set", icon: "chart", run: () => { refreshGolden(); navigate("/data"); } },
   ];
 
   return (
@@ -73,7 +79,8 @@ export default function App() {
             <Route path="/runs/:id" element={<RunDetail />} />
             <Route path="/eval" element={<Eval />} />
             <Route path="/agents" element={<Agents />} />
-            <Route path="/knowledge" element={<Knowledge />} />
+            <Route path="/data" element={<Data />} />
+            <Route path="/knowledge" element={<Navigate to="/data" replace />} />
             <Route path="/health" element={<HealthPage />} />
             {/* Links from before the screens moved out of /studio/ */}
             <Route path="/studio/*" element={<StudioRedirect />} />

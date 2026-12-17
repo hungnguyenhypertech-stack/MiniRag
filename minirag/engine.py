@@ -155,6 +155,33 @@ def warm(profile: dict) -> dict:
     return timings
 
 
+# What depends on the files in data/ (the models do not, so they stay loaded).
+DATA_KINDS = ("docs", "chunks", "store", "bm25", "graph")
+
+
+def forget_data() -> None:
+    """Drop everything built from data/, after a document was added or removed. The next question
+    (or reindex()) loads the documents again and embeds only the new chunks (the embedding cache in
+    Qdrant keeps the vectors of the chunks that did not change)."""
+    with _lock:
+        for key in [k for k in _cache if k[0] in DATA_KINDS]:
+            del _cache[key]
+
+
+def loaded_store(profile: dict):
+    """The vector store of a profile if it is already built, else None (never builds it)."""
+    key = ("store", profile["embedding"], profile["strategy"], profile["size"], profile["overlap"])
+    with _lock:
+        return _cache.get(key)
+
+
+def loaded_sources() -> set[str] | None:
+    """The sources of the documents the API has loaded, or None when none are loaded yet."""
+    with _lock:
+        docs = _cache.get(("docs",))
+    return None if docs is None else {d.metadata.get("source", "") for d in docs}
+
+
 def is_loaded(kind: str) -> bool:
     with _lock:
         return any(key[0] == kind for key in _cache)

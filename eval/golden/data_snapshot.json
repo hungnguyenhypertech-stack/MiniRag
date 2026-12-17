@@ -1,0 +1,36 @@
+{
+  "verified_at": "2026-12-17T15:38:28",
+  "note": "Golden set khớp tài liệu lúc thêm màn hình Dữ liệu (evidence của mọi câu đều còn trong tài liệu).",
+  "documents": {
+    "cognition-compendium/chapter 02 - matrices/01-matrix-properties.html": "e3dcd13e49ff28d2955b705ab3d788390a8afac9",
+    "cognition-compendium/chapter 02 - matrices/02-matrix-types.html": "a0f1051970d224d2677b18fc7f2fd1f07b6de0fb",
+    "cognition-compendium/chapter 02 - matrices/03-operations.html": "6fac9afcdeddcca881966a262e29c4c8a40f82bc",
+    "cognition-compendium/chapter 02 - matrices/04-linear-transformations.html": "3bbed594ffd0f57cea072b8a781236a5dfce3682",
+    "cognition-compendium/chapter 02 - matrices/05-decompositions.html": "5efa9f9be9c1b77799d4c6dc1c087b3aa080c43a",
+    "cognition-compendium/chapter 03 - calculus/01-differential-calculus.html": "247c5a02a4dfef01a3f7f2440725731a34b3f489",
+    "cognition-compendium/chapter 03 - calculus/02-integral-calculus.html": "cc20cac31696673c23113cb8102d3f5850c2e535",
+    "cognition-compendium/chapter 03 - calculus/03-multivariate-calculus.html": "fdd980f34097c5d78c6fa2c7b30b610bbe0cabfb",
+    "cognition-compendium/chapter 03 - calculus/04-function-approximation.html": "dbc8b78f91ca653e81e10dbc5b0cba81edaaf50c",
+    "cognition-compendium/chapter 03 - calculus/05-optimisation.html": "5bc621b4207046715a91b6261ae79559bf2ecc28",
+    "cognition-compendium/chapter 04 - statistics/01-fundamentals.html": "a4e3497dd20cfff96c9f75d07e0ef92d19f1f87c",
+    "cognition-compendium/chapter 04 - statistics/02-measures.html": "fcf99b544be9e1152aa719278475955a5d6d2067",
+    "cognition-compendium/chapter 04 - statistics/03-sampling.html": "b1b4b8bbe15a96be4fd81e6beb6d27a049f934bf",
+    "cognition-compendium/chapter 04 - statistics/04-hypothesis-testing.html": "88b33824426bae83e3458143f531b6ae1570f07d",
+    "cognition-compendium/chapter 04 - statistics/05-inference.html": "5295a95638e84c1a3d125e20dd9a7a9601fdf422",
+    "cognition-compendium/chapter 05 - probability/01-counting.html": "bf5a9c2751b118a0cbe809d68795bb2b54c9145b",
+    "cognition-compendium/chapter 05 - probability/02-probability-concepts.html": "095f15007f4e9bdc47564b9aaa04f1626650bfd9",
+    "cognition-compendium/chapter 05 - probability/03-distributions.html": "15f8bb4c023b940e1754fb79e1d028ccf7e7346c",
+    "cognition-compendium/chapter 05 - probability/04-bayesian.html": "726aca727ba35f7a31392dcdea0666e9d187505c",
+    "cognition-compendium/chapter 05 - probability/05-information-theory.html": "ede60dcff42d85f0eb60c74fa27a14d167e89f02"
+  },
+  "golden": {
+    "golden_set_agentic_vi.json": "035c13ee63ea497174d22c2e22ed2163b9445b9c",
+    "golden_set_all_vi.json": "4f19a48f07949c505b43b1db9eb9a1459dee56c7",
+    "golden_set_chunking_vi.json": "177837004f8568b65a73654a9057a5408944d7c1",
+    "golden_set_citations_vi.json": "a33bb4e8d99e3c7e04af46001cdde8f66c646575",
+    "golden_set_hybrid_vi.json": "292b1e10ef8f8c382be7d3ce1963e2688c30eabb",
+    "golden_set_multiturn_vi.json": "85b6871a645987f1bd2324df98cfd6e4c2eca4a2",
+    "golden_set_rerank_vi.json": "cf0fa916a8630ccbb191233ef159978b43289066",
+    "golden_set_vi.json": "d772e5617f6872cad3cb66df00766ee5a967b369"
+  }
+}

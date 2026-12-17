@@ -1,8 +1,6 @@
-// Studio > Agent, Tài liệu, Tình trạng: what the graph's nodes do and cost, the documents in data/,
-// and whether Ollama, Qdrant and the run store are ready.
+// Studio > Agent, Tình trạng: what the graph's nodes do and cost, and whether Ollama, Qdrant and the run store are ready.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "../lib/api";
-import { Stats } from "../lucian/Stats";
 import { toast } from "../lucian/Toasts";
 import { ms, nodeLabel, pct } from "./nodes";
 import "./info.css";
@@ -39,50 +37,6 @@ export function Agents() {
       <div className="card info-card">
         <b>Các nhánh của graph</b>
         <ul className="info-edges">{data.edges.map((e) => <li key={e.from + e.to}>{nodeLabel(e.from)} → {e.to === "__end__" ? "kết thúc" : nodeLabel(e.to)}: <span className="muted">{e.label.replace("\n", " ")}</span></li>)}</ul>
-      </div>
-    </div>
-  );
-}
-
-type Doc = { source: string; file: string; chapter: string; chars: number; chunks: number };
-type Chunk = { n: number; section: string; chars: number; text: string };
-
-export function Knowledge() {
-  const [docs, setDocs] = useState<{ documents: Doc[]; total_chunks: number; strategy: string; size: number; overlap: number } | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  const [chunks, setChunks] = useState<Chunk[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => { getJSON<typeof docs>("/api/kb/documents").then(setDocs).catch(() => setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không.")); }, []);
-  useEffect(() => {
-    if (!open) return;
-    let current = true;  // a slow answer for an earlier document must not replace the newer one
-    getJSON<{ chunks: Chunk[] }>(`/api/kb/chunks?source=${encodeURIComponent(open)}`)
-      .then((d) => current && setChunks(d.chunks)).catch(() => current && setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không."));
-    return () => { current = false; };
-  }, [open]);
-  if (error) return <div className="page"><p className="eval-error">{error}</p></div>;
-  if (!docs) return <div className="page muted">Đang tải (lần đầu phải nạp và chia chunk tài liệu)...</div>;
-  const chapters = [...new Set(docs.documents.map((d) => d.chapter))];
-  return (
-    <div className="page info">
-      <Stats items={[{ value: String(docs.documents.length), label: "tài liệu" }, { value: String(docs.total_chunks), label: "chunk" }, { value: String(chapters.length), label: "chương" }]} />
-      <div className="kb">
-        <div className="card kb-list">
-          {chapters.map((c) => (
-            <div key={c}><h4>{c}</h4>
-              {docs.documents.filter((d) => d.chapter === c).map((d) => (
-                <button key={d.source} type="button" aria-pressed={open === d.source} onClick={() => setOpen(d.source)}>
-                  <span>{d.file}</span><small>{d.chunks} chunk</small>
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-        <div className="card kb-chunks">
-          {open ? chunks.map((c) => (
-            <article key={c.n}><header><b>#{c.n}</b> <span className="muted">{c.section || "(không có mục)"}</span> <span className="mono muted">{c.chars} ký tự</span></header><p>{c.text}</p></article>
-          )) : <p className="muted">Chọn một tài liệu để xem các chunk của nó, đúng như agent nhìn thấy khi tìm.</p>}
-        </div>
       </div>
     </div>
   );
