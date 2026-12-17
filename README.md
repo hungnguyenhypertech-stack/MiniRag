@@ -100,7 +100,7 @@ After the first time, start it with `docker start qdrant`. The dashboard is at h
 
 ## 3. Run
 
-Both apps start from the project folder. **Node.js 20 or newer** is needed for the MiniRag web app (`npm`); the start script installs its packages the first time.
+Both apps start from the project folder. On macOS you can also double-click `start_app.command` or `start_learn.command` in Finder: each opens a Terminal window that runs the matching script (close the window or press Ctrl+C to stop). **Node.js 20 or newer** is needed for the MiniRag web app (`npm`); the start script installs its packages the first time.
 
 ### MiniRag, the app
 
