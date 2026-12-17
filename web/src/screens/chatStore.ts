@@ -24,14 +24,16 @@ export type Turn = {
   standalone?: string;
 };
 
-type State = { turns: Turn[]; conversationId: string | null; profile: string; loading: boolean };
+type State = { turns: Turn[]; conversationId: string | null; profile: string; webSearch: boolean; loading: boolean };
 
 const CONV_KEY = "minirag-conversation";
 const PROFILE_KEY = "minirag-profile";
+const WEB_KEY = "minirag-web-search";
 let state: State = {
   turns: [],
   conversationId: localStorage.getItem(CONV_KEY),
   profile: localStorage.getItem(PROFILE_KEY) || "default",
+  webSearch: localStorage.getItem(WEB_KEY) === "1",
   loading: false,
 };
 const listeners = new Set<() => void>();
@@ -43,6 +45,7 @@ function set(next: Partial<State>) {
   if (state.conversationId) localStorage.setItem(CONV_KEY, state.conversationId);
   else localStorage.removeItem(CONV_KEY);
   localStorage.setItem(PROFILE_KEY, state.profile);
+  localStorage.setItem(WEB_KEY, state.webSearch ? "1" : "0");
   listeners.forEach((l) => l());
 }
 const update = (id: number, fn: (t: Turn) => Turn) => set({ turns: state.turns.map((t) => (t.id === id ? fn(t) : t)) });
@@ -91,6 +94,7 @@ export function newConversation() {
 }
 
 export const setProfile = (profile: string) => set({ profile });
+export const setWebSearch = (webSearch: boolean) => set({ webSearch });
 
 export function stop(id: number) {
   controllers.get(id)?.abort();
@@ -102,7 +106,7 @@ export async function ask(question: string) {
   controllers.set(id, controller);
   set({ turns: [...state.turns, { id, question, profile: state.profile, steps: [], tokens: "", running: true, startedAt: Date.now() }] });
   try {
-    await postSSE("/api/chat", { question, profile: state.profile, conversation_id: state.conversationId }, (event, data) => {
+    await postSSE("/api/chat", { question, profile: state.profile, conversation_id: state.conversationId, web_search: state.webSearch }, (event, data) => {
       if (event === "run") {
         set({ conversationId: data.conversation_id });
         update(id, (t) => ({ ...t, runId: data.run_id }));

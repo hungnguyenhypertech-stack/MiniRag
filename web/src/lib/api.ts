@@ -24,7 +24,7 @@ export type StepEvent = {
   table: unknown;
 };
 
-export type Source = { n: number; label: string; file: string; path: string; section: string; text: string };
+export type Source = { n: number; label: string; file: string; path: string; section: string; text: string; web?: boolean };
 
 export type FinalEvent = {
   run_id: string;
@@ -38,6 +38,7 @@ export type FinalEvent = {
   total_ms: number;
   first_token_ms: number | null;
   steps: number;
+  web?: boolean; // the answer comes from web pages (web search fallback)
 };
 
 export type Profile = { name: string; label: string; settings: Record<string, unknown> };

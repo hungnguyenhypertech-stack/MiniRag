@@ -1,0 +1,16 @@
+/* Lucian UX/UI Prompt #410 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#410 */
+/* The switch rows of the cookie sheet, CSS unchanged (the cookie illustration, the lock row and the
+   save button are not used). MiniRag adaptations are at the end of the file. */
+.u410-r{position:relative;display:flex;align-items:center;justify-content:space-between;height:38px;padding:0 6px 0 8px;border-radius:11px;font-size:13.5px;font-weight:500;cursor:pointer;transition:background .2s}
+.u410-r:hover{background:var(--ux-surface-2);background:light-dark(var(--ux-surface-2),var(--ux-surface-3))}
+.u410-r input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.u410-tr{position:relative;width:40px;height:24px;flex:none;border-radius:12px;background:var(--ux-surface-3);box-shadow:inset 0 0 0 1px var(--ux-line);transition:background .3s,box-shadow .3s}
+.u410-tr b{position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:9px;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.25);display:grid;place-items:center;transition:transform .45s var(--ux-spring),width .45s var(--ux-spring)}
+.u410-r input:checked+.u410-tr{background:var(--ux-accent);box-shadow:none}
+.u410-r input:checked+.u410-tr b{transform:translateX(16px)}
+.u410-r:active input:not(:disabled)+.u410-tr b{width:24px}
+.u410-r:active input:not(:disabled):checked+.u410-tr b{transform:translateX(10px)}
+.u410-r input:focus-visible+.u410-tr{outline:2px solid var(--ux-accent);outline-offset:2px}
+
+/* --- MiniRag adaptations: one switch row in the chat composer, sized to its label. */
+.u410-r{display:inline-flex;gap:10px;height:34px;padding:0 8px 0 10px;font-size:12.5px;font-weight:600;color:var(--ux-ink-2)}

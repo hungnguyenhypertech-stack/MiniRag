@@ -6,7 +6,8 @@ import { AgentSteps, type StepRow } from "../lucian/AgentSteps";
 import { AnswerTurn } from "../lucian/AnswerTurn";
 import { CitedAnswer } from "../lucian/CitedAnswer";
 import { PromptBox } from "../lucian/PromptBox";
-import { ask, hydrate, listConversations, load, newConversation, rate, setProfile, stop, useChat, type ConversationSummary, type Turn } from "./chatStore";
+import { Switch } from "../lucian/Switch";
+import { ask, hydrate, listConversations, load, newConversation, rate, setProfile, setWebSearch, stop, useChat, type ConversationSummary, type Turn } from "./chatStore";
 import { nextNode, nodeLabel, plain, secs } from "./nodes";
 import "./chat.css";
 
@@ -30,6 +31,7 @@ function rows(t: Turn): StepRow[] {
     const last = t.steps[t.steps.length - 1];
     const next = last ? nextNode(last.decision) : "route";
     if (next) out.push({ key: `next-${t.steps.length}`, label: nodeLabel(next), detail: t.status, state: "run" });
+    else if (t.status) out.push({ key: `status-${t.steps.length}`, label: t.status, state: "run" });  // e.g. web search after the graph
   } else if (t.error) {
     out.push({ key: "err", label: "Dừng vì lỗi", detail: t.error, state: "err" });
   }
@@ -37,7 +39,7 @@ function rows(t: Turn): StepRow[] {
 }
 
 export function Chat() {
-  const { turns, profile, loading, conversationId } = useChat();
+  const { turns, profile, webSearch, loading, conversationId } = useChat();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [examples, setExamples] = useState<string[]>([]);
   const [history, setHistory] = useState<ConversationSummary[] | null>(null);
@@ -68,6 +70,8 @@ export function Chat() {
           ))}
         </select>
       </label>
+      <Switch label="Tìm trên web" checked={webSearch} onChange={setWebSearch} disabled={busy}
+        title="Khi tài liệu không có câu trả lời, agent tìm trên web (DuckDuckGo, Google, Bing) và trả lời kèm link nguồn. Câu hỏi sẽ được gửi tới các trang tìm kiếm." />
       <button type="button" className="btn ghost" aria-expanded={!!history} onClick={toggleHistory}>Lịch sử chat</button>
       {turns.length ? (
         <button type="button" className="btn ghost" disabled={busy} onClick={() => { newConversation(); setHistory(null); }}>
@@ -75,7 +79,7 @@ export function Chat() {
         </button>
       ) : null}
     </>
-  ), [profile, profiles, busy, turns.length, history]);
+  ), [profile, profiles, busy, turns.length, history, webSearch]);
 
   const historyPanel = history ? (
     <div className="card chat-history" role="dialog" aria-label="Lịch sử chat">
@@ -116,7 +120,7 @@ export function Chat() {
                       <span className="chat-rate">
                         <button type="button" aria-pressed={t.rating === 1} aria-label="Câu trả lời hữu ích" onClick={() => rate(t, 1)}>👍</button>
                         <button type="button" aria-pressed={t.rating === -1} aria-label="Câu trả lời chưa tốt" onClick={() => rate(t, -1)}>👎</button>
-                        <span className="pill">{t.final.grounded === "yes" ? "Bám nguồn" : t.final.grounded === "direct" ? "Không cần nguồn" : `Bám nguồn: ${t.final.grounded ?? "?"}`}</span>
+                        <span className={"pill" + (t.final.grounded === "web" ? " warn" : "")}>{t.final.grounded === "web" ? "Nguồn từ web" : t.final.grounded === "yes" ? "Bám nguồn" : t.final.grounded === "direct" ? "Không cần nguồn" : `Bám nguồn: ${t.final.grounded ?? "?"}`}</span>
                         {t.final.retries ? <span className="pill warn">{t.final.retries} lần thử lại</span> : null}
                       </span>
                     ) : null}>

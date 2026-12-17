@@ -112,7 +112,7 @@ Open http://localhost:5173. The script starts the API on port 8000 (interactive 
 
 | Screen | What it shows |
 |---|---|
-| Hỏi đáp | Chat with the agent: its steps light up as it works, the answer streams in, every sentence links to its numbered source. Follow-up questions ("còn nó thì sao?") are rewritten with the chat history before the search. Past conversations under "Lịch sử chat". |
+| Hỏi đáp | Chat with the agent: its steps light up as it works, the answer streams in, every sentence links to its numbered source. Follow-up questions ("còn nó thì sao?") are rewritten with the chat history before the search. Past conversations under "Lịch sử chat". The "Tìm trên web" switch (off by default) lets the agent search the web when the documents have no answer, then answer from the pages with links; the question is then sent to the search engines. |
 | Nhật ký chạy | Every run with its steps on a timeline, each LLM call with prompt, response and tokens, and the chunks each search returned. |
 | Đánh giá | Live numbers of real runs (time, grounding, refusals, tokens, per step), golden-set evaluation runs, and a comparison of two runs per tag with the noise band. Evaluations can be started from here. |
 | Agent, Tài liệu, Tình trạng | The agent's steps and prompts, the documents and their chunks, and a check of Ollama, Qdrant and the run log. |
@@ -342,6 +342,7 @@ MiniRag/
 │   ├── citations.py, generation.py   answers with numbered sources, citation check
 │   ├── agents/graph.py       the LangGraph agent
 │   ├── conversation.py       follow-up questions rewritten with the chat history
+│   ├── websearch.py          web search fallback (ddgs: Google, DuckDuckGo, Bing; no API key)
 │   ├── evaluation/           metrics, LLM judge, agent and multi-turn evaluation
 │   ├── engine.py             builds the pipeline from a profile in config/profiles.toml
 │   ├── runstore.py           run log and evaluation results in var/minirag.db

@@ -44,15 +44,17 @@ export function CitedAnswer({ answer, sources }: { answer: string; sources: Sour
       </p>
       {sources.length ? (
         <div className="u224-sr">
-          <small>Nguồn agent đã dùng</small>
+          <small>{sources.some((s) => s.web) ? "Trang web agent đã dùng (bấm để mở)" : "Nguồn agent đã dùng"}</small>
           <div className="u224-sl">
             {sources.map((s, k) => {
               const on = () => { setPv(null); setHl({ source: s.n }); };
               return (
-                <div key={s.n} className={"u224-sc" + (hl?.source === s.n ? " is-on" : "")} tabIndex={0}
-                  onPointerEnter={on} onFocus={on} onPointerLeave={clear} onBlur={clear} title={s.path}>
+                <div key={s.n} className={"u224-sc" + (hl?.source === s.n ? " is-on" : "") + (s.web ? " is-web" : "")} tabIndex={0}
+                  onPointerEnter={on} onFocus={on} onPointerLeave={clear} onBlur={clear} title={s.path}
+                  onClick={() => s.web && window.open(s.path, "_blank", "noopener,noreferrer")}
+                  onKeyDown={(e) => s.web && e.key === "Enter" && window.open(s.path, "_blank", "noopener,noreferrer")}>
                   <header><i style={{ background: COL[k % COL.length] }}>{letter(s)}</i><em>{s.n}</em></header>
-                  <b>{s.section ? s.section.split(" > ").slice(-1)[0] : s.label}</b>
+                  <b>{s.web ? s.section || s.file : s.section ? s.section.split(" > ").slice(-1)[0] : s.label}</b>
                   <small>{s.file}</small>
                 </div>
               );

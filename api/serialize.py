@@ -1,11 +1,16 @@
 """Turn graph state, Documents and SQLite rows into plain JSON for the API."""
 
 import json
+from urllib.parse import urlparse
 
 
 
 def source(n: int, path: str, section: str = "", text: str = "") -> dict:
     """One numbered source as the chat shows it: [n] in the answer points to it."""
+    if str(path).startswith(("http://", "https://")):  # a web page found by web search
+        file = urlparse(str(path)).netloc.removeprefix("www.")
+        return {"n": n, "label": f"{file} › {section}" if section else file, "file": file, "path": path,
+                "section": section, "text": text, "web": True}
     file = str(path).split("/")[-1]
     where = section.split(" > ")[-1] if section else ""
     return {"n": n, "label": f"{file} › {where}" if where else file, "file": file, "path": path,

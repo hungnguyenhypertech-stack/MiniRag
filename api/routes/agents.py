@@ -12,6 +12,7 @@ from fastapi import APIRouter, Query
 
 from api.routes.runs import percentile
 from minirag import runstore
+from minirag import websearch
 from minirag.agents import graph as g
 
 router = APIRouter(tags=["agents"])
@@ -32,6 +33,9 @@ AGENTS = [
     {"node": "grade_documents", "name": "Grader", "llm": True, "prompts": ["GRADE_PROMPT", "GRADE_PROMPT_RELEVANCE"]},
     {"node": "generate", "name": "Answerer", "llm": True, "prompts": ["CITATION_PROMPT", "GENERATE_FEEDBACK"]},
     {"node": "check_grounding", "name": "Verifier", "llm": True, "prompts": ["GROUNDING_PROMPT"]},
+    # Not part of the graph: run after it when web search is on and the documents had no answer.
+    {"node": "web_search", "name": "Tìm trên web", "llm": False, "prompts": [], "optional": "web_search"},
+    {"node": "web_answer", "name": "Trả lời từ web", "llm": True, "prompts": ["WEB_PROMPT"], "optional": "web_search"},
 ]
 
 
@@ -46,11 +50,13 @@ DESCRIPTIONS = {
     'grade_documents': 'LLM chấm từng nguồn và xét các nguồn giữ lại đã đủ để trả lời trọn vẹn chưa.',
     'generate': 'Viết câu trả lời, mỗi ý kèm số nguồn [n].',
     'check_grounding': 'Kiểm tra từng ý của câu trả lời có nguồn đỡ không; không đạt thì viết lại.',
+    'web_search': 'Khi bật tìm web và tài liệu không có câu trả lời: tìm trên web và đọc vài trang đầu.',
+    'web_answer': 'Trả lời từ các trang web vừa đọc, mỗi ý kèm số nguồn [n] trỏ tới trang đó.',
 }
 
 
 def prompt_text(name: str) -> str:
-    return getattr(g, name, "")
+    return getattr(g, name, "") or getattr(websearch, name, "")
 
 
 def prompt_hash(names: list[str]) -> str:

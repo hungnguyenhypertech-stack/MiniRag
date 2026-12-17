@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from api.serialize import saved_sources, source_of, step_event
 from minirag import engine, runstore
+from minirag import websearch
 from minirag.conversation import condense
 from minirag.agents.graph import recursion_limit
 
@@ -36,6 +37,7 @@ class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     profile: str | None = Field(default=None, description="name in config/profiles.toml, default 'default'")
     conversation_id: str | None = None
+    web_search: bool = Field(default=False, description="search the web when the documents have no answer")
 
 
 def _run_graph(req: ChatRequest, emit) -> None:
@@ -104,8 +106,13 @@ def _run_graph(req: ChatRequest, emit) -> None:
                     if first_token_ms is None:
                         first_token_ms = (time.perf_counter() - start) * 1000
                     emit("token", {"node": node, "text": text})
+        post: list[dict] = []
+        if req.web_search and websearch.needs_web(final):
+            final = _web_fallback(final, question, setup, post, emit, seen)
+            seen += len(post)
         total_ms = (time.perf_counter() - start) * 1000
-        logged = {**final, "trace": pre + list(final.get("trace", []))}
+        settings = {**settings, "web_search": req.web_search}
+        logged = {**final, "trace": pre + list(final.get("trace", [])) + post}
         runstore.record_agent_run(logged, source="studio", config=settings, profile=name, question=req.question,
                                   standalone_question=standalone, conversation_id=conversation_id, turn=turn,
                                   total_ms=total_ms, first_token_ms=first_token_ms, run_id=run_id)
@@ -114,7 +121,7 @@ def _run_graph(req: ChatRequest, emit) -> None:
                        "sufficient": final.get("sufficient"), "retries": final.get("retries", 0),
                        "sources": [source_of(doc, n) for n, doc in enumerate(final.get("relevant", []), start=1)],
                        "total_ms": round(total_ms), "first_token_ms": round(first_token_ms) if first_token_ms else None,
-                       "standalone_question": standalone, "steps": seen})
+                       "standalone_question": standalone, "web": final.get("grounded") == "web", "steps": seen})
     except Exception as error:
         total_ms = (time.perf_counter() - start) * 1000
         if turn is None:  # failed before the run started (bad profile, database locked, ...)
@@ -131,6 +138,44 @@ def _run_graph(req: ChatRequest, emit) -> None:
     finally:
         if locked:
             _run_lock.release()
+
+
+def _web_fallback(final: dict, question: str, setup: dict, post: list, emit, seen: int) -> dict:
+    """The documents had no answer and web search is on: search the web, answer from the pages.
+    Runs after the graph (which stays unchanged); both steps go to the stream and the run log."""
+    emit("status", {"text": "Tài liệu không có thông tin này, đang tìm trên web..."})
+    t0 = time.perf_counter()
+    try:
+        docs, info = websearch.search(question)
+    except Exception as error:  # no network, DuckDuckGo rate limit, ...
+        entry = {"node": "web_search", "seconds": time.perf_counter() - t0,
+                 "summary": f"Không tìm được trên web: {type(error).__name__}: {str(error)[:200]}",
+                 "decision": "→ end", "llm": [], "table": None}
+        post.append(entry)
+        emit("step", step_event(seen, entry))
+        return final
+    entry = {"node": "web_search", "seconds": time.perf_counter() - t0,
+             "summary": f"Tìm trên web được {info['results']} kết quả, đọc {info['pages_read']} trang.",
+             "decision": "→ web_answer" if docs else "→ end", "llm": [],
+             "table": [{"#": n, "chunk": f"{d.metadata['site']} › {d.metadata['section']}", "truy vấn": question,
+                        "điểm": "web"} for n, d in enumerate(docs, start=1)]}
+    post.append(entry)
+    emit("step", step_event(seen, entry))
+    if not docs:
+        return final
+    t0 = time.perf_counter()
+    result = websearch.answer(question, docs, setup["provider"], setup["model"],
+                              on_token=lambda text: emit("token", {"node": "web_answer", "text": text}))
+    ok = sum(1 for c in result["checks"] if c["kết quả"].startswith("✅"))
+    entry = {"node": "web_answer", "seconds": time.perf_counter() - t0,
+             "summary": "Web cũng không có thông tin này." if result["refused"]
+             else f"Trả lời từ {len(docs)} trang web; {ok}/{len(result['checks'])} câu có nguồn đỡ.",
+             "decision": "→ end", "llm": [result["llm"]], "table": None}
+    post.append(entry)
+    emit("step", step_event(seen + 1, entry))
+    if result["refused"]:
+        return final
+    return {**final, "answer": result["answer"], "relevant": docs, "grounded": "web"}
 
 
 @router.post("/chat", response_class=EventSourceResponse)

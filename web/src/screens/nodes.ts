@@ -11,6 +11,8 @@ export const NODE_LABELS: Record<string, string> = {
   grade_documents: "Grader xét nguồn đã đủ chưa",
   generate: "Viết câu trả lời có trích dẫn",
   check_grounding: "Kiểm tra câu trả lời bám nguồn",
+  web_search: "Tìm trên web",
+  web_answer: "Trả lời từ trang web",
 };
 
 export const nodeLabel = (node: string) => NODE_LABELS[node] ?? node;
