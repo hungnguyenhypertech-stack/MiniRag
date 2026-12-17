@@ -1,8 +1,13 @@
-// Learn area. The ten lessons move from Streamlit to React one by one (phase 8 of the plan);
-// until a lesson is ported, its card opens the Streamlit page, which runs the same minirag/ core.
+// Learn area: the ten lessons, viewed inside the app. Each lesson is the Streamlit page of that
+// lesson, embedded (?lesson=NN&embed=true, in the app's light or dark theme), so every experiment of
+// the lesson works as before and runs the same minirag/ core as the Studio. Lessons can later be
+// rewritten as native React pages one by one without changing this navigation.
+import { useEffect, useState } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
 import "./learn.css";
 
-const STREAMLIT = "http://localhost:8501";
+// Where `streamlit run app.py` listens. Set VITE_STREAMLIT_URL in web/.env to change it.
+const STREAMLIT = (import.meta.env.VITE_STREAMLIT_URL as string | undefined) ?? "http://localhost:8501";
 
 export const LESSONS = [
   { n: "01", title: "RAG tối giản", text: "Cả pipeline trong một file: nạp, chia chunk, embed, lưu, tìm, trả lời." },
@@ -17,20 +22,77 @@ export const LESSONS = [
   { n: "10", title: "Thách thức khi làm RAG", text: "Các điểm hay hỏng, cách chẩn đoán theo triệu chứng, checklist production." },
 ];
 
-export function Learn() {
+// The Studio screen that shows the same thing on real runs, for "Xem trong Studio".
+const STUDIO: Record<string, [string, string]> = {
+  "06": ["/studio/eval", "Đánh giá"], "07": ["/studio/chat", "Hỏi đáp"], "08": ["/studio/runs", "Nhật ký chạy"],
+  "02": ["/studio/knowledge", "Tài liệu"],
+};
+
+function useStreamlitUp() {
+  const [up, setUp] = useState<boolean | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const check = () => fetch(`${STREAMLIT}/_stcore/health`, { mode: "no-cors" })
+      .then(() => !stop && setUp(true)).catch(() => !stop && setUp(false));
+    check();
+    const id = window.setInterval(check, 5000);
+    return () => { stop = true; clearInterval(id); };
+  }, []);
+  return up;
+}
+
+export function Learn({ theme }: { theme: "light" | "dark" }) {
+  const { lesson } = useParams();
+  const up = useStreamlitUp();
+  const [loaded, setLoaded] = useState(false);
+  const current = LESSONS.find((l) => l.n === lesson);
+  useEffect(() => setLoaded(false), [lesson, theme]);
+  if (lesson && !current) return <Navigate to="/learn" replace />;
+
   return (
-    <div className="page learn">
-      <p className="learn-intro muted">Phần học đang được chuyển sang giao diện mới. Trong lúc chờ, mỗi bài mở trang Streamlit tương ứng (chạy <code>streamlit run app.py</code>). Cả hai dùng chung lõi <code>minirag/</code>, nên kết quả giống nhau.</p>
-      <div className="learn-grid">
+    <div className="learn">
+      <nav className="card learn-nav" aria-label="Các bài học">
         {LESSONS.map((l) => (
-          <a key={l.n} className="card learn-card" href={STREAMLIT} target="_blank" rel="noreferrer">
-            <span className="learn-n">{l.n}</span>
-            <b>{l.title}</b>
-            <span className="muted">{l.text}</span>
-            <span className="pill">Streamlit</span>
-          </a>
+          <Link key={l.n} to={`/learn/${l.n}`} aria-current={l.n === lesson ? "page" : undefined}>
+            <span className="learn-n">{l.n}</span><span>{l.title}</span>
+          </Link>
         ))}
-      </div>
+      </nav>
+      <section className="learn-main">
+        {!current ? (
+          <div className="learn-grid">
+            {LESSONS.map((l) => (
+              <Link key={l.n} className="card learn-card" to={`/learn/${l.n}`}>
+                <span className="learn-n big">{l.n}</span>
+                <b>{l.title}</b>
+                <span className="muted">{l.text}</span>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <>
+            <header className="learn-head">
+              <div><b>Bài {current.n}. {current.title}</b><span className="muted"> {current.text}</span></div>
+              <span className="grow" />
+              {STUDIO[current.n] ? <Link className="btn ghost" to={STUDIO[current.n][0]}>Xem trong Studio: {STUDIO[current.n][1]}</Link> : null}
+              <a className="btn ghost" href={`${STREAMLIT}/?lesson=${current.n}`} target="_blank" rel="noreferrer">Mở tab riêng</a>
+            </header>
+            {up === false ? (
+              <div className="card learn-off">
+                <b>Phần chạy bài học chưa bật.</b>
+                <p className="muted">Các bài học chạy bằng Streamlit ở {STREAMLIT}. Bạn mở một terminal trong thư mục MiniRag và chạy lệnh dưới đây, trang này sẽ tự hiện bài khi Streamlit sẵn sàng.</p>
+                <pre>.venv/bin/streamlit run app.py --server.port 8501 --server.headless true</pre>
+              </div>
+            ) : (
+              <div className={"card learn-frame" + (loaded ? " is-loaded" : "")}>
+                {!loaded ? <div className="learn-loading"><span className="u086-dots" aria-label="Đang mở bài"><i></i><i></i><i></i></span> Đang mở bài {current.n}...</div> : null}
+                <iframe key={`${current.n}-${theme}`} title={`Bài ${current.n}: ${current.title}`} onLoad={() => setLoaded(true)}
+                  src={`${STREAMLIT}/?lesson=${current.n}&embed=true&embed_options=${theme}_theme&embed_options=show_padding`} />
+              </div>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }

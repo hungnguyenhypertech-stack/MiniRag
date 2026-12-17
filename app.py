@@ -243,7 +243,14 @@ PAGES = {
 }
 
 st.set_page_config(page_title="Học RAG", layout="wide")
-choice = st.sidebar.radio("Bước học", list(PAGES.keys()))
+# Khu Learn của app mới (web/) nhúng từng bài vào trang của nó bằng ?lesson=03&embed=true.
+# Khi có ?lesson=..., trang đó tự có danh sách bài nên ở đây không vẽ menu chọn bài nữa.
+_by_code = {name[:2]: name for name in PAGES}
+_lesson = st.query_params.get("lesson")
+if _lesson in _by_code:
+    choice = _by_code[_lesson]
+else:
+    choice = st.sidebar.radio("Bước học", list(PAGES.keys()))
 # Bảng thuật ngữ được vẽ SAU khi trang chạy xong, ở đây chứ không ở trong từng trang:
 # nhiều trang dừng sớm bằng "return" khi chưa bấm nút, nhưng bảng vẫn phải hiện.
 try:

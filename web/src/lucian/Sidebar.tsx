@@ -62,7 +62,7 @@ export function Sidebar({ groups, footer }: { groups: NavGroup[]; footer?: React
             ...g.items.map((item) => (
               <li key={item.to}>
                 <NavLink className="u417-it" to={item.to} title={item.label}
-                  end={item.to === "/learn"}>
+                  end={false}>
                   {item.icon}
                   <span className="u417-lb">{item.label}</span>
                   {item.badge ? <span className="u417-bd" aria-hidden="true">{item.badge}</span> : null}

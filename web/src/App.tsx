@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Learn } from "./learn/Learn";
+import { LESSONS, Learn } from "./learn/Learn";
 import { CommandPalette, type Command } from "./lucian/CommandPalette";
 import { Sidebar, icons, type NavGroup } from "./lucian/Sidebar";
 import { ThemeButton } from "./lucian/ThemeButton";
@@ -47,6 +47,7 @@ export default function App() {
 
   const commands: Command[] = [
     ...GROUPS.flatMap((g) => g.items.map((i) => ({ group: "Đi tới", name: i.label, icon: "doc" as const, color: "linear-gradient(140deg,#8B6CFF,#5B8CFF)", run: () => navigate(i.to) }))),
+    ...LESSONS.map((l) => ({ group: "Bài học", name: `Bài ${l.n}. ${l.title}`, icon: "doc" as const, run: () => navigate(`/learn/${l.n}`) })),
     { group: "Lệnh", name: "Hỏi câu mới", icon: "plus", run: () => navigate("/studio/chat") },
     { group: "Lệnh", name: "Đổi sáng / tối", icon: "moon", run: toggle },
     { group: "Lệnh", name: "Chạy eval retrieval", icon: "chart", run: () => navigate("/studio/eval?start=retrieval") },
@@ -76,7 +77,8 @@ export default function App() {
             <Route path="/studio/knowledge" element={<Knowledge />} />
             <Route path="/studio/health" element={<HealthPage />} />
             <Route path="/studio/*" element={<Placeholder />} />
-            <Route path="/learn/*" element={<Learn />} />
+            <Route path="/learn" element={<Learn theme={theme} />} />
+            <Route path="/learn/:lesson" element={<Learn theme={theme} />} />
             <Route path="*" element={<Navigate to="/studio/chat" replace />} />
           </Routes>
         </div>
