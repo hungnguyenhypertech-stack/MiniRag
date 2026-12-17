@@ -35,7 +35,7 @@ from app_02_chunking import (
     scope_options,
     step01,
 )
-from app_03_hybrid import cached_bm25, fuse_with_details
+from app_03_hybrid import cached_bm25, fuse_with_details, fused_units
 from app_04_reranking import RERANKERS, cached_reranker, rerank_with_scores
 from app_05_citations import REFUSAL, call_llm, support_score
 
@@ -153,16 +153,18 @@ def run_traced(question: str, expected: str, cfg: dict, store, index, reranker, 
         out["length"] = len(question)
         out["has_expected"] = bool(expected)
 
-    with tracer.span("retrieve.bm25", k=cfg["candidates"]) as out:
-        bm25 = index.search_with_scores(question, k=cfg["candidates"])
+    # F (parent-child): tìm trên chunk con nên lấy nhiều hơn, rồi đổi sang chunk cha ở bước fuse.
+    first_k = rag_lib.first_stage_size(all_chunks, cfg["candidates"])
+    with tracer.span("retrieve.bm25", k=first_k) as out:
+        bm25 = index.search_with_scores(question, k=first_k)
         out["results"] = [chunk_ref(d, r, s, expected) for r, (d, s) in enumerate(bm25, 1)]
 
-    with tracer.span("retrieve.vector", k=cfg["candidates"]) as out:
-        vector = store.similarity_search_with_score(question, k=cfg["candidates"])
+    with tracer.span("retrieve.vector", k=first_k) as out:
+        vector = store.similarity_search_with_score(question, k=first_k)
         out["results"] = [chunk_ref(d, r, s, expected) for r, (d, s) in enumerate(vector, 1)]
 
     with tracer.span("fuse.rrf", rrf_k=cfg["rrf_k"]) as out:
-        fused = fuse_with_details(vector, bm25, cfg["rrf_k"])[:cfg["candidates"]]
+        fused = fused_units(fuse_with_details(vector, bm25, cfg["rrf_k"]), all_chunks)[:cfg["candidates"]]
         out["results"] = [chunk_ref(row["doc"], r, row["rrf"], expected) for r, row in enumerate(fused, 1)]
 
     if reranker is not None:

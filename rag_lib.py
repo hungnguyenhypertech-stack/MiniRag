@@ -6,9 +6,9 @@ From step 2 on, the pieces live here so each step file can stay short and
 focus on one new idea. The file is split into sections that match the steps:
 
     Section 0  Settings, loading documents, models          (used by every step)
-    Section 2  Chunking strategies                           (02_chunking.py)
+    Section 2  Chunking strategies, parent-child (F), neighbouring chunks (02_chunking.py)
     Section 3  Keyword search + hybrid search with RRF       (03_hybrid_search.py)
-    Section 4  Reranking with a cross-encoder                (04_reranking.py)
+    Section 4  Reranking with a cross-encoder, MMR           (04_reranking.py)
     Section 5  Grounded answers with citations               (05_citations.py)
     Section 6  Retrieval metrics: hit rate, MRR, recall@k, nDCG (02-06, eval_cli.py)
 
@@ -345,6 +345,169 @@ def chunk_markdown_aware(docs: list[Document], size: int = 800, overlap: int = 1
     return chunks
 
 
+# --- Strategy F: parent-child ------------------------------------------------------
+# Small chunks are easy to FIND: a 128-token piece is about one idea, so its vector and its
+# BM25 words are not diluted by the rest of the section. Big chunks are easy to ANSWER from:
+# the LLM sees the sentences around the fact. Parent-child does both:
+#   * parents follow the headings like strategy C, about 512 tokens each;
+#   * every parent is cut into children of about 128 tokens;
+#   * only the children are embedded and put in BM25;
+#   * a child hit is swapped for its parent (to_parents), duplicates are dropped, and only
+#     then do the reranker and the prompt see the text.
+# Sizes are in characters like the other strategies. One token is about 3 characters for the
+# Vietnamese lessons (CHARS_PER_TOKEN in section 0; Qwen3 measured 3.2), so 1536 / 384
+# characters ~ 512 / 128 tokens. Most lesson sections are shorter than 1536 characters, so the
+# average parent is about 370 tokens (docs/labs/04-chunking.md).
+PARENT_SIZE = 1536
+CHILD_SIZE = 384
+CHILD_OVERLAP = 64
+# Whether each child starts with the "[file | section]" line, like strategy C.
+# docs/labs/04-chunking.md measured both: same recall@5, a gap far below the noise,
+# so children keep the line, like the chunks of strategy C.
+PARENT_CHILD_HEADER = True
+
+
+def chunk_parent_child(docs: list[Document], parent_size: int = PARENT_SIZE, child_size: int = CHILD_SIZE,
+                       child_overlap: int = CHILD_OVERLAP, header: bool = PARENT_CHILD_HEADER,
+                       parent_overlap: int = 0) -> list[Document]:
+    """Strategy F. Returns the CHILDREN (what gets embedded and indexed).
+
+    Each child's metadata holds:
+      parent_id:   which parent it was cut from (same id for every child of one parent)
+      parent_text: the parent's full text, so a search hit can be swapped for its parent
+                   anywhere (vector store, BM25, a saved Qdrant payload) without a lookup table
+      child:       its position inside the parent (0, 1, ...)
+    Parents keep the "[file | section]" line of strategy C. `header` decides whether the
+    children get it too.
+    """
+    child_splitter = RecursiveCharacterTextSplitter(chunk_size=child_size, chunk_overlap=child_overlap)
+    children = []
+    for doc in docs:
+        parents = chunk_markdown_aware([doc], size=parent_size, overlap=parent_overlap)
+        for p_index, parent in enumerate(parents):
+            head, _, body = parent.page_content.partition("\n")  # "[file | section]" and the text
+            parent_id = f"{doc.metadata['source']}#{p_index}"
+            for c_index, piece in enumerate(child_splitter.split_text(body)):
+                children.append(Document(
+                    page_content=f"{head}\n{piece}" if header else piece,
+                    metadata=dict(parent.metadata, parent_id=parent_id, parent_text=parent.page_content,
+                                  child=c_index),
+                ))
+    return children
+
+
+def is_parent_child(chunks: list[Document]) -> bool:
+    """True when the chunks are children of strategy F (they carry a parent_id)."""
+    return bool(chunks) and "parent_id" in chunks[0].metadata
+
+
+def parent_of(doc: Document) -> Document:
+    """The parent of a child chunk; any other chunk is returned as it is."""
+    if "parent_text" not in doc.metadata:
+        return doc
+    meta = {k: v for k, v in doc.metadata.items() if k not in ("parent_text", "child")}
+    return Document(page_content=doc.metadata["parent_text"], metadata=meta)
+
+
+def to_parents(docs: list[Document]) -> list[Document]:
+    """Swap every child for its parent and keep each parent once, at its best child's rank.
+
+    Four children of one parent found at ranks 1, 3, 4 and 9 become one parent at rank 1.
+    Chunks that are not children pass through unchanged, so this is safe for A to E.
+    """
+    out, seen = [], set()
+    for doc in docs:
+        parent = parent_of(doc)
+        key = parent.metadata.get("parent_id") or parent.page_content
+        if key not in seen:
+            seen.add(key)
+            out.append(parent)
+    return out
+
+
+def reading_order(chunks: list[Document]) -> list[Document]:
+    """The units the prompt can receive, in reading order: parents for strategy F, else the
+    chunks themselves. Used to find a unit's neighbours (add_neighbours)."""
+    return to_parents(chunks) if is_parent_child(chunks) else list(chunks)
+
+
+# --- Chunks cut in the middle of a sentence ------------------------------------------
+
+def body_of(text: str) -> str:
+    """The text without the "[file | section]" line that strategies C to F put first."""
+    if text.startswith("[") and "\n" in text:
+        first, _, rest = text.partition("\n")
+        if first.endswith("]"):
+            return rest
+    return text
+
+
+def ends_mid_sentence(text: str) -> bool:
+    """Rough check: does the chunk stop in the middle of a sentence? (moved here from page 02)"""
+    text = text.rstrip()
+    return bool(text) and text[-1] not in '.!?:;)"”…'
+
+
+def starts_mid_sentence(text: str) -> bool:
+    """Rough check: does the chunk start in the middle of a sentence?
+    Sentences, headings and list items start with a capital letter, a digit, '#', '-', '|' ...;
+    a chunk that starts with a lowercase letter or a comma was cut inside a sentence."""
+    body = body_of(text).lstrip()
+    return bool(body) and (body[0].islower() or body[0] in ",;)")
+
+
+def _merge(first: str, second: str) -> str:
+    """Join two neighbouring chunks, writing the overlap they share only once."""
+    for size in range(min(len(first), len(second), 400), 9, -1):
+        if second.startswith(first[-size:]):
+            return first + second[size:]
+    return first + "\n" + second
+
+
+def _place(doc: Document) -> tuple:
+    return doc.metadata.get("source"), doc.metadata.get("section")
+
+
+def add_neighbours(units: list[Document], order: list[Document]) -> list[Document]:
+    """For every unit cut mid-sentence, glue on the neighbour that finishes the sentence.
+
+    units: the chunks (or parents) chosen for the prompt, best first.
+    order: every unit in reading order (reading_order(chunks)).
+    A unit that ends mid-sentence gets the next unit of the same section added after it; one that
+    starts mid-sentence gets the previous one added before it. Only neighbours in the same
+    section count: a chunk that ends where its section ends was cut by a heading, not inside a
+    sentence (it often ends with a title or a "Nguồn: ..." line). The neighbour's own
+    "[file | section]" line is dropped. A neighbour that is already one of `units` is not
+    added again (the prompt would hold it twice). Metadata "neighbours" counts what was added.
+    """
+    position = {u.page_content: i for i, u in enumerate(order)}
+    chosen = {u.page_content for u in units}
+    out = []
+    for unit in units:
+        i = position.get(unit.page_content)
+        if i is None:  # e.g. a stitched unit: nothing to look up
+            out.append(unit)
+            continue
+        text, added = unit.page_content, 0
+        place = (unit.metadata.get("source"), unit.metadata.get("section"))
+        prev_ = order[i - 1] if i > 0 else None
+        next_ = order[i + 1] if i + 1 < len(order) else None
+        if (next_ is not None and ends_mid_sentence(text) and _place(next_) == place
+                and next_.page_content not in chosen):
+            text = _merge(text, body_of(next_.page_content))
+            added += 1
+        if (prev_ is not None and starts_mid_sentence(unit.page_content)
+                and _place(prev_) == place and prev_.page_content not in chosen):
+            head, _, body = text.partition("\n") if body_of(text) != text else ("", "", text)
+            merged = _merge(body_of(prev_.page_content), body)
+            text = f"{head}\n{merged}" if head else merged
+            added += 1
+        if added:
+            unit = Document(page_content=text, metadata=dict(unit.metadata, neighbours=added))
+        out.append(unit)
+    return out
+
+
 # =============================================================================
 # Section 3: keyword search (BM25) and hybrid search with Reciprocal Rank Fusion
 # =============================================================================
@@ -507,6 +670,81 @@ def apply_rerank_threshold(scored: list[tuple[Document, float]], threshold: floa
     if scored[0][1] >= floor:
         return scored[:1], False
     return [], True
+
+
+# --- Strategy F before the reranker ----------------------------------------------------
+# Several children of one parent often rank close together, so 20 child candidates shrink to
+# far fewer parents. Each search list therefore asks for CHILD_CANDIDATE_FACTOR times more
+# children, and the reranker still gets `candidates` units, the same as for strategy C.
+CHILD_CANDIDATE_FACTOR = 3
+
+
+def first_stage_size(chunks: list[Document], candidates: int) -> int:
+    """How many chunks each first-stage list (vector, BM25) should return."""
+    return candidates * CHILD_CANDIDATE_FACTOR if is_parent_child(chunks) else candidates
+
+
+def finish_ranking(scored: list[tuple[Document, float]], order: list[Document] | None = None,
+                   mmr_lambda: float | None = None, k: int = 4) -> list[tuple[Document, float]]:
+    """The steps after rerank (level 4.3 of docs/UPGRADE_PLAN_vi.md), both optional:
+      1. mmr_lambda: reorder the whole list with MMR so near-duplicates move down (mmr_rerank);
+      2. order: in the top k (what goes into the prompt), glue on the neighbour of every unit
+         cut mid-sentence (add_neighbours). Units below k are left as they are.
+    Scores stay with their unit, so apply_rerank_threshold works the same afterwards."""
+    if mmr_lambda is not None:
+        scored = mmr_rerank(scored, mmr_lambda)
+    if order is not None:
+        stitched = add_neighbours([doc for doc, _ in scored[:k]], order)
+        scored = [(doc, score) for doc, (_, score) in zip(stitched, scored)] + list(scored[k:])
+    return scored
+
+
+# --- MMR: drop near-duplicate chunks after rerank ------------------------------------
+# With overlap, or with a lesson that repeats a definition, the top k can hold two chunks
+# that say almost the same thing. Maximal Marginal Relevance picks chunks one at a time:
+#     MMR = lambda * relevance - (1 - lambda) * (highest similarity to a chunk already picked)
+# lambda = 1 is plain rerank order; lower values push near-duplicates down.
+MMR_LAMBDA = 0.7
+
+
+def word_set(text: str) -> set[str]:
+    return set(tokenize(body_of(text)))
+
+
+def text_similarity(a: str | set, b: str | set) -> float:
+    """How much two chunks overlap in words (Jaccard on tokenize(), 0 to 1).
+    A word measure is enough to catch near-duplicates and needs no extra embedding call,
+    which matters for strategy F: parents are never embedded. Accepts texts or word_set()s."""
+    ta = a if isinstance(a, set) else word_set(a)
+    tb = b if isinstance(b, set) else word_set(b)
+    return len(ta & tb) / len(ta | tb) if ta and tb else 0.0
+
+
+def mmr_rerank(scored: list[tuple[Document, float]], lambda_: float = MMR_LAMBDA,
+               top_n: int | None = None) -> list[tuple[Document, float]]:
+    """Reorder (chunk, rerank score) pairs, best first, with MMR.
+
+    Rerank scores live on different scales (0 to 1 for bge-reranker, logits for mmarco),
+    so they are min-max scaled to 0..1 inside the candidate list first. Every pair keeps its
+    own rerank score, so the threshold of apply_rerank_threshold still applies afterwards.
+    """
+    if len(scored) < 2:
+        return list(scored)
+    values = [s for _, s in scored]
+    low, high = min(values), max(values)
+    relevance = [(s - low) / (high - low) if high > low else 1.0 for s in values]
+    words = [word_set(doc.page_content) for doc, _ in scored]
+    left = list(range(len(scored)))
+    picked: list[int] = []
+    best_sim = [0.0] * len(scored)  # highest similarity of each candidate to the picked ones
+    top_n = top_n or len(scored)
+    while left and len(picked) < top_n:
+        i = max(left, key=lambda j: lambda_ * relevance[j] - (1 - lambda_) * best_sim[j])
+        picked.append(i)
+        left.remove(i)
+        for j in left:
+            best_sim[j] = max(best_sim[j], text_similarity(words[i], words[j]))
+    return [scored[i] for i in picked]
 
 
 class RAGRetriever:

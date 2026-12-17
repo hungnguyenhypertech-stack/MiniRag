@@ -84,6 +84,22 @@ def fuse_with_details(vector_results, bm25_results, rrf_k: int) -> list[dict]:
     return sorted(rows.values(), key=lambda row: row["rrf"], reverse=True)
 
 
+def fused_units(fused: list[dict], chunks) -> list[dict]:
+    """Chiến lược F (parent-child): đổi mỗi dòng chunk con thành chunk cha của nó, bỏ chunk cha
+    trùng, giữ các con số (hạng, điểm RRF) của chunk con xếp cao nhất. Chiến lược khác thì
+    trả về nguyên danh sách."""
+    if not rag_lib.is_parent_child(chunks):
+        return fused
+    out, seen = [], set()
+    for row in fused:
+        parent_id = row["doc"].metadata.get("parent_id")
+        if parent_id in seen:
+            continue
+        seen.add(parent_id)
+        out.append(dict(row, doc=rag_lib.parent_of(row["doc"])))
+    return out
+
+
 def has_expected(doc, expected: str) -> bool:
     return bool(expected) and expected.lower() in doc.page_content.lower()
 
@@ -194,6 +210,9 @@ def page_03_hybrid():
     with st.expander(f"2 · CHUNK: {len(chunks)} chunk theo {strategy}"):
         st.write(STRATEGIES[strategy])
         st.caption("Cả hai cách tìm đều tìm trên CÙNG các chunk, nên kết quả của chúng gộp lại được.")
+        if rag_lib.is_parent_child(chunks):
+            st.info("Với F, trang này tìm và hiện các chunk con, vì chỉ chunk con được embed và đưa vào "
+                    "BM25. Bước đổi chunk con thành chunk cha diễn ra trước khi rerank, ở trang 04 trở đi.")
 
     # ---------- 3 · INDEX BM25 (tìm theo từ khoá) ----------
     index, bm25_seconds = cached_bm25(strategy, scope, size, overlap, fixed_size)

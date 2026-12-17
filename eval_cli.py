@@ -17,6 +17,16 @@ The pipeline is the one the pages use by default: strategy C (heading-aware chun
 -> top k. Every score is read from the ranked list, so recall@10 and nDCG@10 look
 at 10 chunks even when only k=4 go to the LLM.
 
+Level 4 options (docs/labs/04-chunking.md):
+
+    python eval_cli.py --retrieval-only --strategy F                # parent-child
+    python eval_cli.py --retrieval-only --strategy F --no-header    # children without [file | section]
+    python eval_cli.py --retrieval-only --mmr 0.7 --neighbours      # MMR, then neighbouring chunks
+
+With --strategy F the children are searched, every child is swapped for its parent and
+duplicates are dropped BEFORE the reranker, so every score (and the evidence check) is
+read from the parents: the text that would go into the prompt.
+
 Each run is saved as eval_runs/cli_<time>.json. --compare latest prints the new run
 next to the previous one, and the script exits with code 1 when recall@5 drops
 (or, in full mode, faithfulness drops by more than 0.02).
@@ -89,11 +99,14 @@ def weights_mb(module) -> float | None:
 
 # --- Building the pipeline -------------------------------------------------------------
 
-def make_chunks(strategy: str, docs, size: int, overlap: int):
+def make_chunks(strategy: str, docs, size: int, overlap: int, args=None):
     if strategy == "A":
         return rag_lib.chunk_fixed(docs, size=300)
     if strategy == "B":
         return rag_lib.chunk_recursive(docs, size=size, overlap=overlap)
+    if strategy == "F":
+        return rag_lib.chunk_parent_child(docs, parent_size=args.parent_size, child_size=args.child_size,
+                                          child_overlap=args.child_overlap, header=args.header)
     return rag_lib.chunk_markdown_aware(docs, size=size, overlap=overlap)
 
 
@@ -160,14 +173,21 @@ def run(args) -> dict:
     golden = rag_lib.load_golden_set(args.golden)
     if args.split != "all":
         golden = [q for q in golden if q.get("split") == args.split]
+    if args.category:
+        wanted = {c.strip() for c in args.category.split(",")}
+        golden = [q for q in golden if q.get("category") in wanted]
     if args.questions:
         golden = golden[:args.questions]
 
     docs = step01.load_documents()
-    chunks = make_chunks(args.strategy, docs, args.size, args.overlap)
-    print(f"Corpus: {len(docs)} documents, {len(chunks)} chunks (strategy {args.strategy}). "
+    chunks = make_chunks(args.strategy, docs, args.size, args.overlap, args)
+    # Units = what the reranker and the prompt see: parents for strategy F, else the chunks.
+    order = rag_lib.reading_order(chunks)
+    first_k = rag_lib.first_stage_size(chunks, args.candidates)
+    print(f"Corpus: {len(docs)} documents, {len(chunks)} chunks (strategy {args.strategy}"
+          + (f", {len(order)} parents" if len(order) != len(chunks) else "") + "). "
           f"Golden set: {len(golden)} questions from {Path(args.golden).name} (split {args.split}).")
-    warnings = check_golden(golden, docs, chunks)
+    warnings = check_golden(golden, docs, order)
 
     # Embedding model + vector index
     start = time.perf_counter()
@@ -200,13 +220,14 @@ def run(args) -> dict:
         q = item["question"]
         start = time.perf_counter()
         if args.search == "vector":
-            fused = store.similarity_search(q, k=args.candidates)
+            fused = store.similarity_search(q, k=first_k)
         elif args.search == "bm25":
-            fused = bm25.search(q, k=args.candidates)
+            fused = bm25.search(q, k=first_k)
         else:
             fused = rag_lib.reciprocal_rank_fusion(
-                [store.similarity_search(q, k=args.candidates), bm25.search(q, k=args.candidates)],
-                k=args.rrf_k)[:args.candidates]
+                [store.similarity_search(q, k=first_k), bm25.search(q, k=first_k)], k=args.rrf_k)
+        # Strategy F: child -> parent, duplicates dropped. Other strategies pass through.
+        fused = rag_lib.to_parents(fused)[:args.candidates]
         hybrid_ms.append((time.perf_counter() - start) * 1000)
         if reranker:
             start = time.perf_counter()
@@ -214,6 +235,12 @@ def run(args) -> dict:
             rerank_ms.append((time.perf_counter() - start) * 1000)
         else:
             scored = [(doc, None) for doc in fused]
+        if args.mmr is not None or args.neighbours:
+            if scored and scored[0][1] is None:  # no reranker: MMR uses the hybrid rank instead
+                scored = [(doc, float(len(scored) - i)) for i, (doc, _) in enumerate(scored)]
+            scored = rag_lib.finish_ranking(scored, order if args.neighbours else None, args.mmr, args.k)
+            if not reranker:
+                scored = [(doc, None) for doc, _ in scored]
         ranked[q] = scored
         pieces = rag_lib.evidence_pieces(item)
         row = {"id": item.get("id", ""), "question": q, "category": item.get("category", ""),
@@ -223,7 +250,13 @@ def run(args) -> dict:
                "evidence_at": [i for i, (doc, _) in enumerate(scored, start=1)
                                if any(p.lower() in doc.page_content.lower() for p in pieces)],
                "top": [f"{doc.metadata.get('source', '')} | {doc.metadata.get('section', '')}"
-                       for doc, _ in scored[:3]]}
+                       for doc, _ in scored[:3]],
+               # size of the top k units: what the prompt would hold (before the threshold)
+               "context_chars": sum(len(doc.page_content) for doc, _ in scored[:args.k]),
+               # share of evidence pieces inside the best units that fit in --budget-chars:
+               # compares strategies with small and big units at the same prompt size
+               "recall@budget": recall_within_chars([doc for doc, _ in scored], pieces, args.budget_chars),
+               "neighbours_added": sum(doc.metadata.get("neighbours", 0) for doc, _ in scored[:args.k])}
         per_q.append(row)
 
     def search(query, kk):
@@ -252,7 +285,13 @@ def run(args) -> dict:
         "mode": "retrieval-only" if args.retrieval_only else "full",
         "label": args.label or "",
         "config": {"golden": Path(args.golden).name, "split": args.split, "questions": len(golden),
+                   "category": args.category or None,
                    "strategy": args.strategy, "size": args.size, "overlap": args.overlap,
+                   "parent_size": args.parent_size if args.strategy == "F" else None,
+                   "child_size": args.child_size if args.strategy == "F" else None,
+                   "child_overlap": args.child_overlap if args.strategy == "F" else None,
+                   "header": args.header if args.strategy == "F" else None,
+                   "mmr": args.mmr, "neighbours": args.neighbours,
                    "embedding": args.embedding, "search": args.search, "reranker": args.reranker,
                    "k": args.k,
                    "candidates": args.candidates, "rrf_k": args.rrf_k,
@@ -260,6 +299,15 @@ def run(args) -> dict:
                    "include_test_data": step01.INCLUDE_TEST_DATA},
         "metrics": metrics,
         "refusal": refusal,
+        "context": {"avg_chars_top_k": round(statistics.mean(r["context_chars"] for r in per_q if r["scored"]), 0)
+                    if any(r["scored"] for r in per_q) else None,
+                    "avg_neighbours_top_k": round(statistics.mean(r["neighbours_added"] for r in per_q
+                                                                  if r["scored"]), 2)
+                    if any(r["scored"] for r in per_q) else None,
+                    "chunks": len(chunks), "units": len(order),
+                    "budget_chars": args.budget_chars,
+                    "recall@budget": round(statistics.mean(r["recall@budget"] for r in per_q if r["scored"]), 4)
+                    if any(r["scored"] for r in per_q) else None},
         "timing": {"load_embedding_model_s": round(load_embed_s, 2),
                    "index_s": round(index_info["seconds"], 2),
                    "index_status": index_info["status"],
@@ -287,6 +335,20 @@ def run(args) -> dict:
         result["memory"]["mps_driver_mb"] = round(gpu, 0)
     result["timing"]["total_s"] = round(time.perf_counter() - t0, 1)
     return result
+
+
+def recall_within_chars(docs, pieces: list[str], budget: int) -> float | None:
+    """Share of the evidence pieces found in the top units whose total length fits in `budget`
+    characters (always at least the first unit). None when the question has no evidence."""
+    if not pieces:
+        return None
+    used, prefix = 0, []
+    for doc in docs:
+        if prefix and used + len(doc.page_content) > budget:
+            break
+        prefix.append(doc)
+        used += len(doc.page_content)
+    return sum(any(p.lower() in d.page_content.lower() for d in prefix) for p in pieces) / len(pieces)
 
 
 def refusal_rates(rows: list[dict]) -> dict:
@@ -321,7 +383,7 @@ def run_answers(args, golden, store, bm25, reranker) -> dict:
              "candidates": args.candidates, "rrf_k": args.rrf_k, "k": args.k,
              "provider": provider, "model": model, "judge_model": args.judge_model or model,
              "threshold": 0.4, "rerank_threshold": args.threshold if reranker else None,
-             "rerank_floor": args.floor}
+             "rerank_floor": args.floor, "mmr": args.mmr, "neighbours": args.neighbours}
     rows = []
     start = time.perf_counter()
     for n, item in enumerate(golden, start=1):
@@ -359,6 +421,8 @@ def previous_run(target: str, exclude: Path | None) -> Path | None:
 def fmt(value, pct=False) -> str:
     if value is None:
         return "-"
+    if not pct and abs(value) >= 100:  # sizes such as "avg chars in the top k"
+        return f"{value:.0f}"
     return f"{value:.0%}" if pct else f"{value:.3f}"
 
 
@@ -373,6 +437,11 @@ def summary_lines(result: dict) -> list[tuple[str, object, bool]]:
             lines.append((f"refused: {group}", r[group]["rate"], True))
     if "evidence_kept_rate" in r:
         lines.append(("evidence kept after threshold", r["evidence_kept_rate"], True))
+    context = result.get("context") or {}
+    if context.get("recall@budget") is not None:
+        lines.append((f"recall within {context['budget_chars']} chars", context["recall@budget"], False))
+    if context.get("avg_chars_top_k") is not None:
+        lines.append((f"avg chars in top {k}", context["avg_chars_top_k"], False))
     answers = (result.get("answers") or {}).get("totals")
     if answers:
         for key in ("faithfulness", "relevance"):
@@ -380,10 +449,26 @@ def summary_lines(result: dict) -> list[tuple[str, object, bool]]:
     return lines
 
 
+def describe_pipeline(c: dict) -> str:
+    """One line naming the chunking and the steps after rerank, e.g. 'F 1536/384 no-header | MMR 0.7'."""
+    strategy = c.get("strategy", "C")
+    if strategy == "F":
+        text = f"F {c.get('parent_size')}/{c.get('child_size')}" + ("" if c.get("header") else " no-header")
+    elif strategy == "A":
+        text = "A"
+    else:
+        text = f"{strategy} {c.get('size')}/{c.get('overlap')}"
+    if c.get("mmr") is not None:
+        text += f" | MMR {c['mmr']}"
+    if c.get("neighbours"):
+        text += " | neighbours"
+    return text
+
+
 def print_result(result: dict) -> None:
     c, t, mem = result["config"], result["timing"], result["memory"]
-    print(f"\n=== {c['embedding']} | {c.get('search', 'hybrid')} | rerank: {c['reranker'] or 'none'} | k={c['k']} | "
-          f"threshold={c['threshold']} floor={c['floor']} ===")
+    print(f"\n=== {describe_pipeline(c)} | {c['embedding']} | {c.get('search', 'hybrid')} | "
+          f"rerank: {c['reranker'] or 'none'} | k={c['k']} | threshold={c['threshold']} floor={c['floor']} ===")
     for name, value, pct in summary_lines(result):
         print(f"  {name:<32} {fmt(value, pct)}")
     m = result["metrics"]
@@ -408,7 +493,8 @@ def compare(before: dict, after: dict) -> int:
     print(f"\n=== Compare: {before['time']} -> {after['time']} ===")
     for side, run_ in (("before", before), ("after", after)):
         c = run_["config"]
-        print(f"  {side}: {c['embedding']} | {c.get('search', 'hybrid')} | rerank {c['reranker'] or 'none'} | k={c['k']} | "
+        print(f"  {side}: {describe_pipeline(c)} | {c['embedding']} | {c.get('search', 'hybrid')} | "
+              f"rerank {c['reranker'] or 'none'} | k={c['k']} | "
               f"threshold {c['threshold']}/{c['floor']} | {c['questions']} questions")
     old = {name: (v, pct) for name, v, pct in summary_lines(before)}
     print(f"  {'metric':<32} {'before':>8} {'after':>8} {'delta':>8}")
@@ -477,6 +563,8 @@ def parse_args(argv=None):
     p.add_argument("--golden", default=str(DEFAULT_GOLDEN), help="golden set JSON file")
     p.add_argument("--split", default="all", choices=["all", "dev", "holdout"])
     p.add_argument("--questions", type=int, default=0, help="only the first N questions (0 = all)")
+    p.add_argument("--category", default="",
+                   help="only these categories, comma-separated (e.g. summary,reasoning,multi_hop)")
     p.add_argument("--embedding", default=step01.EMBEDDING_MODEL, help="embedding model name")
     p.add_argument("--reranker", default=rag_lib.RERANKER_MODEL,
                    help="cross-encoder name, or 'none' for hybrid search only")
@@ -488,9 +576,21 @@ def parse_args(argv=None):
     p.add_argument("--k", type=int, default=4, help="chunks sent to the LLM")
     p.add_argument("--candidates", type=int, default=20, help="hybrid candidates passed to the reranker")
     p.add_argument("--rrf-k", type=int, default=60)
-    p.add_argument("--strategy", default="C", choices=["A", "B", "C"])
-    p.add_argument("--size", type=int, default=800)
-    p.add_argument("--overlap", type=int, default=100)
+    p.add_argument("--strategy", default="C", choices=["A", "B", "C", "F"],
+                   help="chunking: A fixed, B recursive, C heading-aware (default), F parent-child")
+    p.add_argument("--size", type=int, default=800, help="chunk size for B and C (characters)")
+    p.add_argument("--overlap", type=int, default=100, help="chunk overlap for B and C")
+    p.add_argument("--parent-size", type=int, default=rag_lib.PARENT_SIZE, help="F: parent size (characters)")
+    p.add_argument("--child-size", type=int, default=rag_lib.CHILD_SIZE, help="F: child size (characters)")
+    p.add_argument("--child-overlap", type=int, default=rag_lib.CHILD_OVERLAP, help="F: child overlap")
+    p.add_argument("--header", action=argparse.BooleanOptionalAction, default=rag_lib.PARENT_CHILD_HEADER,
+                   help="F: start every child with the [file | section] line (--no-header to drop it)")
+    p.add_argument("--mmr", default="none",
+                   help=f"MMR lambda after rerank, e.g. {rag_lib.MMR_LAMBDA} ('none' = off, the default)")
+    p.add_argument("--budget-chars", type=int, default=5000,
+                   help="prompt size (characters) for the 'recall within N chars' metric")
+    p.add_argument("--neighbours", action="store_true",
+                   help="add the neighbouring chunk to every chunk cut mid-sentence")
     p.add_argument("--fresh-embed", action="store_true",
                    help="embed every chunk again in memory (to time embedding); default reuses Qdrant")
     p.add_argument("--label", default="", help="short name added to the saved file name")
@@ -502,6 +602,7 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
 
     args.reranker = None if args.reranker.lower() == "none" else args.reranker
+    args.mmr = None if str(args.mmr).lower() == "none" else float(args.mmr)
     auto = rag_lib.RERANK_THRESHOLDS.get(args.reranker or "", (None, None))
     if not args.reranker or str(args.threshold).lower() == "none":
         args.threshold, args.floor = None, None

@@ -106,7 +106,7 @@ Open http://localhost:8501 and pick a step in the sidebar.
 | Page | File | What it teaches | Calls the LLM? |
 |---|---|---|---|
 | 01 Minimal RAG | `app.py` (uses `01_minimal_rag.py`) | The whole pipeline: load, chunk, embed, store, retrieve, generate | Yes |
-| 02 Chunking | `app_02_chunking.py` | Chunking strategies compared on a golden set, plus contextual chunking | Only for contextual chunking |
+| 02 Chunking | `app_02_chunking.py` | Chunking strategies compared on a golden set, plus contextual chunking and parent-child chunking (strategy F) | Only for contextual chunking |
 | 03 Hybrid search | `app_03_hybrid.py` | BM25 + vector search fused with RRF | No |
 | 04 Reranking | `app_04_reranking.py` | Two-stage retrieval with a cross-encoder | No |
 | 05 Citations | `app_05_citations.py` | Answers with numbered, checked sources | Yes |
@@ -152,9 +152,18 @@ python eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --reranker BAAI/bge-
 
 It reports hit@k, MRR, recall@1/5/10 and nDCG@10, broken down by category and tag, plus the refusal rates of the rerank threshold on `not_in_docs` and answerable questions, the embedding time and the memory used. Each run is saved in `eval_runs/cli_<time>.json`. `--compare latest` prints the run next to the previous one and exits with code 1 if recall@5 dropped. At load, the script stops if an evidence snippet of an answerable question is not in `data/`.
 
-Useful options: `--embedding`, `--reranker` (or `none`), `--search vector|hybrid|bm25`, `--threshold`/`--floor` (or `--threshold none`), `--k`, `--candidates`, `--split dev|holdout`, `--sweep` (tables for tuning the threshold), `--fresh-embed` (re-embed in memory to time it). Without `--retrieval-only` it also answers each question and grades it with the LLM-as-judge of page 06, which takes about two LLM calls per question; use `--questions N` to try a few first.
+Useful options: `--embedding`, `--reranker` (or `none`), `--search vector|hybrid|bm25`, `--threshold`/`--floor` (or `--threshold none`), `--k`, `--candidates`, `--split dev|holdout`, `--sweep` (tables for tuning the threshold), `--fresh-embed` (re-embed in memory to time it). Without `--retrieval-only` it also answers each question and grades it with the LLM-as-judge of page 06, which takes about two LLM calls per question; use `--questions N` or `--category summary,reasoning` to try a few first.
 
-Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise) and `03-models.md` (embedding and reranker comparison).
+Chunking and context options (level 4):
+
+- `--strategy A|B|C|F` with `--size`/`--overlap` for B and C. `F` is parent-child: children are searched and each hit is swapped for its parent before rerank, so every score is read from the parents. Tune it with `--parent-size`, `--child-size`, `--child-overlap`, and drop the `[file | section]` line from the children with `--no-header`.
+- `--mmr 0.7` reorders the reranked list with Maximal Marginal Relevance to push near-duplicate chunks down.
+- `--neighbours` glues the neighbouring chunk onto every top-k chunk that is cut mid-sentence.
+- The report also shows the average size of the top k and `recall within N chars` (`--budget-chars`, default 5000), which compares strategies with small and big chunks at the same prompt size.
+
+The defaults stay strategy C 800/100 with MMR and neighbours off; `docs/labs/04-chunking.md` explains why.
+
+Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison) and `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks).
 
 ---
 

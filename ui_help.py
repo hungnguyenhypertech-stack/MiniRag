@@ -31,7 +31,9 @@ HELP = {
         "- **A**: cắt cố định N ký tự\n"
         "- **B**: đệ quy, tách theo đoạn → dòng → câu → từ\n"
         "- **C**: theo tiêu đề, mỗi chunk mở đầu bằng dòng `[file | mục > mục con]`\n"
-        "- **D, E**: chunk của C cộng thêm ngữ cảnh do LLM viết\n\n"
+        "- **D, E**: chunk của C cộng thêm ngữ cảnh do LLM viết\n"
+        "- **F**: parent-child. Chunk con nhỏ (khoảng 128 token) được dùng để tìm, còn LLM đọc chunk cha "
+        "(khoảng 512 token, cắt theo tiêu đề như C)\n\n"
         "Mỗi chiến lược tạo một tập chunk riêng và phải embed riêng, nên chọn càng nhiều thì lần đầu "
         "càng lâu. D và E cần tạo ngữ cảnh bằng LLM trước, ở mục **Context-aware chunking** trên trang.",
     "strategy":
@@ -39,7 +41,9 @@ HELP = {
         "- **A**: cắt cố định N ký tự, kể cả giữa một từ\n"
         "- **B**: đệ quy, tách theo đoạn → dòng → câu → từ\n"
         "- **C**: theo tiêu đề, mỗi chunk mở đầu bằng dòng `[file | mục > mục con]`\n"
-        "- **D, E**: chunk của C cộng thêm ngữ cảnh do LLM viết (tạo trước ở trang 02)\n\n"
+        "- **D, E**: chunk của C cộng thêm ngữ cảnh do LLM viết (tạo trước ở trang 02)\n"
+        "- **F**: parent-child. App tìm trên chunk con rồi đổi sang chunk cha trước khi rerank. Kích thước "
+        "của F cố định trong rag_lib.py, nên ô kích thước chunk không áp dụng cho F\n\n"
         "Mặc định là **C**: dòng tiêu đề giúp BM25, embedding và cross-encoder đều biết chunk thuộc mục nào.",
     "chunk_size":
         "Độ dài tối đa của một chunk, tính bằng **ký tự** (không phải token).\n\n"

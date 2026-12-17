@@ -66,7 +66,7 @@ STEPS = {
     },
     "02": {
         "nodes": {
-            "load": "same", "chunk": ("changed", "A fixed · B recursive\nC theo tiêu đề · D/E thêm ngữ cảnh"),
+            "load": "same", "chunk": ("changed", "A fixed · B recursive\nC theo tiêu đề · D/E thêm ngữ cảnh\nF parent-child"),
             "embed": "same", "store": "same", "retrieve": ("same", "vector, top k"),
         },
         "summary": "Chỉ sửa khối CHUNK: so sánh nhiều cách cắt. Trang này không gọi LLM để trả lời.",

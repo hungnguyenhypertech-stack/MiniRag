@@ -46,6 +46,7 @@ from app_03_hybrid import (
     cached_bm25,
     first_rank,
     fuse_with_details,
+    fused_units,
     has_expected,
     short,
     show_results,
@@ -225,9 +226,11 @@ def page_04_reranking():
 
     # ---------- 4 · RETRIEVE: tầng 1, hybrid search lấy ứng viên ----------
     start = time.perf_counter()
-    bm25_results = index.search_with_scores(question, k=candidates)
-    vector_results = store.similarity_search_with_score(question, k=candidates)
-    fused = fuse_with_details(vector_results, bm25_results, rrf_k)[:candidates]
+    first_k = rag_lib.first_stage_size(chunks, candidates)  # F: lấy nhiều chunk con hơn
+    bm25_results = index.search_with_scores(question, k=first_k)
+    vector_results = store.similarity_search_with_score(question, k=first_k)
+    # F: chunk con -> chunk cha, bỏ trùng, rồi mới rerank. Chiến lược khác giữ nguyên.
+    fused = fused_units(fuse_with_details(vector_results, bm25_results, rrf_k), chunks)[:candidates]
     hybrid_ms = (time.perf_counter() - start) * 1000
     hybrid_docs = [row["doc"] for row in fused]  # thứ tự trước rerank
 
@@ -364,9 +367,10 @@ def page_04_reranking():
     def hybrid_search(q, kk):
         if q not in hybrid_cache:
             t = time.perf_counter()
+            first_k = rag_lib.first_stage_size(chunks, candidates)
             merged = rag_lib.reciprocal_rank_fusion(
-                [store.similarity_search(q, k=candidates), index.search(q, k=candidates)], k=rrf_k)
-            hybrid_cache[q] = merged[:candidates]
+                [store.similarity_search(q, k=first_k), index.search(q, k=first_k)], k=rrf_k)
+            hybrid_cache[q] = rag_lib.to_parents(merged)[:candidates]  # F: chunk con -> chunk cha
             seconds["hybrid"] += time.perf_counter() - t
         return hybrid_cache[q][:kk]
 

@@ -42,7 +42,7 @@ from app_02_chunking import (
     step01,
 )
 # Dùng lại hybrid search của trang 03.
-from app_03_hybrid import cached_bm25, fuse_with_details, has_expected, short
+from app_03_hybrid import cached_bm25, fuse_with_details, fused_units, has_expected, short
 # Dùng lại cross-encoder của trang 04.
 from app_04_reranking import RERANKERS, cached_reranker, rerank_with_scores
 
@@ -229,6 +229,14 @@ def link_markers(answer: str, sources) -> str:
 
 # --- Chạy pipeline ---------------------------------------------------------------
 
+def cached_reading_order(index):
+    """Mọi chunk (hoặc chunk cha, với F) theo thứ tự đọc, để tìm chunk liền kề.
+    Tính một lần rồi gắn vào chính BM25 index, vì index đã được cache theo tập chunk."""
+    if getattr(index, "reading_order", None) is None:
+        index.reading_order = rag_lib.reading_order(index.chunks)
+    return index.reading_order
+
+
 def retrieve(question, store, index, reranker, candidates: int, rrf_k: int, k: int):
     """Hybrid search lấy ứng viên, rồi rerank (nếu có), giữ top k. Giống trang 04.
     Trả về danh sách (chunk, nhãn điểm dạng chữ), ví dụ "rerank 0.812"."""
@@ -237,19 +245,34 @@ def retrieve(question, store, index, reranker, candidates: int, rrf_k: int, k: i
 
 
 def retrieve_with_threshold(question, store, index, reranker, candidates: int, rrf_k: int, k: int,
-                            threshold: float | None = None, floor: float | None = None):
+                            threshold: float | None = None, floor: float | None = None,
+                            mmr: float | None = None, neighbours: bool = False):
     """Giống retrieve(), thêm ngưỡng điểm rerank (rag_lib.apply_rerank_threshold).
 
     Trả về (found, refused). Khi refused là True thì found rỗng: chunk đầu có điểm dưới mức
     sàn, nên trang trả lời rag_lib.NO_ANSWER mà không gọi LLM. Không rerank hoặc không đặt
-    ngưỡng thì refused luôn là False."""
-    bm25_results = index.search_with_scores(question, k=candidates)
-    vector_results = store.similarity_search_with_score(question, k=candidates)
-    fused = fuse_with_details(vector_results, bm25_results, rrf_k)[:candidates]
+    ngưỡng thì refused luôn là False.
+
+    Chiến lược F (parent-child): mỗi chunk con tìm được đổi thành chunk cha, chunk cha trùng
+    bị bỏ, rồi mới rerank. Hai bước tuỳ chọn sau rerank (cấp 4.3 trong UPGRADE_PLAN):
+    mmr là λ của MMR (None là tắt), neighbours=True ghép thêm chunk liền kề khi chunk bị cắt
+    ngang câu."""
+    first_k = rag_lib.first_stage_size(index.chunks, candidates)  # F: lấy nhiều chunk con hơn
+    bm25_results = index.search_with_scores(question, k=first_k)
+    vector_results = store.similarity_search_with_score(question, k=first_k)
+    # F: chunk con -> chunk cha, bỏ trùng, rồi mới rerank. Chiến lược khác giữ nguyên.
+    fused = fused_units(fuse_with_details(vector_results, bm25_results, rrf_k), index.chunks)[:candidates]
     hybrid_docs = [row["doc"] for row in fused]
+    order = cached_reading_order(index) if neighbours else None
     if reranker is None:
-        return [(doc, f"RRF {row['rrf']:.4f}") for doc, row in zip(hybrid_docs, fused)][:k], False
-    reranked = rerank_with_scores(reranker, question, hybrid_docs)[:k]
+        found = [(doc, row["rrf"]) for doc, row in zip(hybrid_docs, fused)]
+        if mmr is not None or neighbours:
+            found = rag_lib.finish_ranking(found, order, mmr, k)
+        return [(doc, f"RRF {score:.4f}") for doc, score in found][:k], False
+    reranked = rerank_with_scores(reranker, question, hybrid_docs)
+    if mmr is not None or neighbours:
+        reranked = rag_lib.finish_ranking(reranked, order, mmr, k)
+    reranked = reranked[:k]
     refused = False
     if threshold is not None:
         reranked, refused = rag_lib.apply_rerank_threshold(reranked, threshold, floor)

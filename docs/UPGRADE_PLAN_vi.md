@@ -158,6 +158,8 @@ Chạy cấu hình hiện tại (chiến lược C, hybrid, rerank, top 4) hai l
 
 ## Cấp 4. Chunking và ghép context (M, 2 đến 3 ngày)
 
+> **Trạng thái (17/12/2026): đã làm xong phần code và phép đo, nhưng F chưa vượt C quá mức nhiễu.** F, MMR và chunk lân cận đã có trong `rag_lib.py`, trang 02 và `eval_cli.py`. F tăng recall@5 từ 0,875 lên 0,906 (2 câu thắng, 1 câu thua), thấp hơn ngưỡng 0,04, nên mặc định vẫn là C 800/100, còn MMR và chunk lân cận tắt theo mặc định. Số đo và lý do nằm trong [labs/04-chunking.md](labs/04-chunking.md).
+
 ### 4.1 Chiến lược F: parent-child
 
 **Việc cần làm.** Thêm vào `STRATEGIES` ở `app_02_chunking.py` và viết hàm trong `rag_lib.py`, section 2.

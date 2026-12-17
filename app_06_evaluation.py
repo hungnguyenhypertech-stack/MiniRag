@@ -139,7 +139,8 @@ def evaluate_question(item: dict, setup: dict) -> dict:
     start = time.perf_counter()
     found, refused_early = retrieve_with_threshold(
         question, setup["store"], setup["index"], setup["reranker"], setup["candidates"],
-        setup["rrf_k"], setup["k"], setup.get("rerank_threshold"), setup.get("rerank_floor"))
+        setup["rrf_k"], setup["k"], setup.get("rerank_threshold"), setup.get("rerank_floor"),
+        mmr=setup.get("mmr"), neighbours=setup.get("neighbours", False))
     row["retrieve_ms"] = round((time.perf_counter() - start) * 1000)
     sources = [doc for doc, score in found]
     row["refused_by_threshold"] = refused_early

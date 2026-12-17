@@ -43,7 +43,7 @@ step01 = importlib.import_module("01_minimal_rag")
 
 # --- Các chiến lược cần so sánh ------------------------------------------------
 # Tên hiển thị trên giao diện -> giải thích một dòng.
-# Lưu ý: make_chunks() nhận diện chiến lược bằng chữ cái đầu (A, B, C, D, E), nên giữ nguyên chữ cái đó.
+# Lưu ý: make_chunks() nhận diện chiến lược bằng chữ cái đầu (A đến F), nên giữ nguyên chữ cái đó.
 STRATEGIES = {
     "A. Kích thước cố định": "Cứ N ký tự cắt một lần, kể cả khi đang giữa một từ. Đơn giản nhất, "
                              "dùng làm mốc để so sánh.",
@@ -57,14 +57,23 @@ STRATEGIES = {
     "E. Context-aware đầy đủ (LLM)": "Dùng chunk của C, nhờ LLM đọc cả tài liệu rồi viết 1–2 câu cho biết "
                                      "RIÊNG chunk này nằm ở đâu, nói về gì (cách làm Contextual Retrieval "
                                      "của Anthropic). Mỗi chunk tốn 1 lần gọi LLM.",
+    "F. Parent-child (cha và con)": "Cắt chunk cha theo tiêu đề như C (khoảng 512 token), rồi chia mỗi chunk "
+                                    "cha thành các chunk con khoảng 128 token. Chỉ chunk con được embed và "
+                                    "đưa vào BM25. Khi tìm thấy chunk con, app đổi sang chunk cha của nó và "
+                                    "bỏ chunk cha trùng, nên LLM vẫn đọc cả đoạn xung quanh.",
 }
 
 # Mặc định chỉ chọn A, B, C: D và E cần tạo ngữ cảnh bằng LLM trước (xem phần bên dưới).
 DEFAULT_STRATEGIES = [name for name in STRATEGIES if name[0] in "ABC"]
 
 
-def make_chunks(strategy: str, docs, size: int, overlap: int, fixed_size: int):
-    """Chạy một chiến lược trong rag_lib trên các tài liệu và trả về các chunk."""
+def make_chunks(strategy: str, docs, size: int, overlap: int, fixed_size: int,
+                f_header: bool = rag_lib.PARENT_CHILD_HEADER):
+    """Chạy một chiến lược trong rag_lib trên các tài liệu và trả về các chunk.
+    Với F, kết quả là các chunk con (thứ được embed). Kích thước của F cố định trong rag_lib
+    (PARENT_SIZE, CHILD_SIZE), còn f_header quyết định chunk con có dòng [file | mục] hay không."""
+    if strategy.startswith("F"):
+        return rag_lib.chunk_parent_child(docs, header=f_header)
     if strategy.startswith("A"):
         return rag_lib.chunk_fixed(docs, size=fixed_size, overlap=0)
     if strategy.startswith("B"):
@@ -237,7 +246,8 @@ def cached_embeddings(model_name: str):
 
 
 @st.cache_resource(show_spinner=False)
-def cached_store(strategy: str, scope: str, size: int, overlap: int, fixed_size: int, model_name: str):
+def cached_store(strategy: str, scope: str, size: int, overlap: int, fixed_size: int, model_name: str,
+                 f_header: bool = rag_lib.PARENT_CHILD_HEADER):
     """Chia chunk rồi lấy vector store cho một chiến lược.
 
     Trước đây: embed mọi chunk vào InMemoryVectorStore (chỉ nằm trong RAM), nên tắt app
@@ -249,8 +259,12 @@ def cached_store(strategy: str, scope: str, size: int, overlap: int, fixed_size:
     @st.cache_resource vẫn giữ lại để các lần chạy lại trong cùng phiên khỏi chia chunk lại.
     Trả về (store, số giây). store.info cho biết store được nạp lại hay vừa build."""
     docs = filter_docs(cached_documents(), scope)
-    chunks = make_chunks(strategy, docs, size, overlap, fixed_size)
-    label = f"{strategy} | {fixed_size if strategy.startswith('A') else f'{size}/{overlap}'} | {scope}"
+    chunks = make_chunks(strategy, docs, size, overlap, fixed_size, f_header)
+    if strategy.startswith("F"):
+        setting = f"{rag_lib.PARENT_SIZE}/{rag_lib.CHILD_SIZE}" + ("" if f_header else " không header")
+    else:
+        setting = fixed_size if strategy.startswith("A") else f"{size}/{overlap}"
+    label = f"{strategy} | {setting} | {scope}"
     store = vector_db.get_or_build_store(chunks, cached_embeddings(model_name), model_name, label)
     return store, store.info["seconds"]
 
@@ -337,10 +351,24 @@ def category_mrr(search, items: list[dict], k: int) -> dict:
     return scores
 
 
-def ends_mid_sentence(text: str) -> bool:
-    """Kiểm tra sơ bộ: chunk có dừng ở giữa một câu không?"""
-    text = text.rstrip()
-    return bool(text) and text[-1] not in '.!?:;)"”…'
+# Kiểm tra sơ bộ: chunk có dừng ở giữa một câu không? Hàm này đã chuyển sang rag_lib (Phần 2)
+# để bước ghép chunk lân cận (rag_lib.add_neighbours) dùng chung; tên cũ giữ lại cho các trang khác.
+ends_mid_sentence = rag_lib.ends_mid_sentence
+
+
+def search_units(store, chunks, question: str, k: int) -> list[tuple]:
+    """Top k (chunk, cosine) bằng vector search. Với F: tìm trên chunk con, đổi mỗi chunk con
+    thành chunk cha, bỏ chunk cha trùng. Điểm của chunk cha là điểm của chunk con tốt nhất."""
+    if not rag_lib.is_parent_child(chunks):
+        return store.similarity_search_with_score(question, k=k)
+    hits = store.similarity_search_with_score(question, k=k * rag_lib.CHILD_CANDIDATE_FACTOR)
+    out, seen = [], set()
+    for doc, score in hits:
+        parent = rag_lib.parent_of(doc)
+        if parent.metadata.get("parent_id") not in seen:
+            seen.add(parent.metadata.get("parent_id"))
+            out.append((parent, score))
+    return out[:k]
 
 
 def first_rank_containing(results, expected: str):
@@ -465,6 +493,10 @@ def page_02_chunking():
                                   help=HELP["overlap"])
         fixed_size = st.number_input("Kích thước chunk cho A (cố định)", 50, 3000, 300, step=50,
                                      help=HELP["fixed_size"])
+        f_header = st.checkbox("F: chunk con có dòng [file | mục]", value=rag_lib.PARENT_CHILD_HEADER,
+                               help="Ô này chỉ có tác dụng với chiến lược F. Chunk cha luôn giữ dòng "
+                                    "tiêu đề này. Nếu bỏ chọn, chunk con chỉ còn phần chữ, và bạn so được "
+                                    "hai cách với nhau (số đo nằm trong docs/labs/04-chunking.md).")
         k = st.slider("Số chunk lấy về (k)", 1, 10, 3, help=HELP["k_02"])
         model_name = embedding_model_picker()
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
@@ -501,7 +533,7 @@ def page_02_chunking():
     token_error = ""  # lỗi khi đếm token (nếu có), hiện dưới bảng
     for name in chosen:
         start = time.perf_counter()
-        chunks = make_chunks(name, docs, size, overlap, fixed_size)
+        chunks = make_chunks(name, docs, size, overlap, fixed_size, f_header)
         ms = (time.perf_counter() - start) * 1000
         chunks_by_strategy[name] = chunks
         lengths = [len(c.page_content) for c in chunks]
@@ -515,6 +547,8 @@ def page_02_chunking():
             "dừng giữa câu (ước lượng)": f"{100 * cut // len(chunks)} %",
             "thời gian": f"{ms:.0f} ms",
         }
+        if rag_lib.is_parent_child(chunks):
+            row["số chunk cha (F)"] = len(rag_lib.reading_order(chunks))
         # Đếm token bằng tokenizer của chính embedding model. Chunk dài hơn giới hạn
         # (512 token với multilingual-e5-small) bị cắt phần cuối khi embed mà không báo lỗi.
         try:
@@ -532,7 +566,8 @@ def page_02_chunking():
         st.caption("Càng nhiều chunk thì càng nhiều vector phải embed và tìm. Chunk dừng giữa câu "
                    "thường cắt đôi một thông tin, nên cả hai nửa đều không khớp với câu hỏi. "
                    "Chunk của C có thể dài hơn kích thước đã đặt vì có thêm dòng tiêu đề. "
-                   "D và E còn dài hơn nữa vì có thêm dòng \"Ngữ cảnh: ...\".")
+                   "D và E còn dài hơn nữa vì có thêm dòng \"Ngữ cảnh: ...\". Với F, bảng đếm chunk "
+                   "con, tức phần được embed. Chunk con nhỏ nên hay dừng giữa câu hơn, nhưng LLM chỉ nhận chunk cha.")
         over_names = [f"{name} ({over} chunk)" for name, (over, _) in too_long.items() if over]
         if over_names:
             limit = next(iter(too_long.values()))[1]
@@ -555,7 +590,9 @@ def page_02_chunking():
                 with st.container(height=600):  # hộp có thanh cuộn
                     for i, chunk in enumerate(mine, start=1):
                         flag = " ✂️ dừng giữa câu" if ends_mid_sentence(chunk.page_content) else ""
-                        st.caption(f"#{i} · {len(chunk.page_content)} ký tự{flag}")
+                        parent = (f" · con số {chunk.metadata['child'] + 1} của cha "
+                                  f"`{chunk.metadata['parent_id']}`" if "parent_id" in chunk.metadata else "")
+                        st.caption(f"#{i} · {len(chunk.page_content)} ký tự{flag}{parent}")
                         st.text(chunk.page_content)
 
     # ---------- 2c · CONTEXT bằng LLM (chỉ khi chọn D hoặc E) ----------
@@ -586,7 +623,7 @@ def page_02_chunking():
     for name in chosen:
         with st.spinner(f"Đang lấy vector cho {len(chunks_by_strategy[name])} chunk của {name} "
                         "(chunk nào chưa có trong vector DB mới phải embed)..."):
-            store, seconds = cached_store(name, scope, size, overlap, fixed_size, model_name)
+            store, seconds = cached_store(name, scope, size, overlap, fixed_size, model_name, f_header)
         stores[name] = store
         embed_rows.append({"chiến lược": name, "số chunk": store.info["chunks"],
                            "vector DB": vector_db.describe(store.info),
@@ -605,7 +642,8 @@ def page_02_chunking():
     summary = []
     for name in chosen:
         start = time.perf_counter()
-        results = stores[name].similarity_search_with_score(question, k=k)
+        # F: tìm chunk con rồi đổi sang chunk cha (search_units); chiến lược khác tìm như thường.
+        results = search_units(stores[name], chunks_by_strategy[name], question, k)
         ms = (time.perf_counter() - start) * 1000
         results_by_strategy[name] = results
         row = {"chiến lược": name, "điểm cao nhất": f"{results[0][1]:.3f}" if results else "-",
@@ -618,7 +656,8 @@ def page_02_chunking():
     with st.expander(f"4 · RETRIEVE: top {k} của mỗi chiến lược", expanded=True):
         st.dataframe(summary, hide_index=True)
         st.caption("Điểm = cosine similarity giữa câu hỏi và chunk. "
-                   "✅ đánh dấu chunk có chứa đoạn chữ cần có.")
+                   "✅ đánh dấu chunk có chứa đoạn chữ cần có. Với F, cột này hiện chunk cha, "
+                   "còn điểm là điểm của chunk con khớp nhất trong chunk cha đó.")
         columns = st.columns(len(chosen))
         for column, name in zip(columns, chosen):
             with column:
@@ -642,7 +681,9 @@ def page_02_chunking():
                 store = stores[name]
                 # evaluate_retrieval cần một hàm (question, k) -> các chunk.
                 # "store=store" gắn chặt store của CHÍNH chiến lược này vào trong lambda.
-                search = lambda q, kk, store=store: store.similarity_search(q, k=kk)
+                # Với F, đoạn chữ cần có được tìm trong chunk cha, tức phần LLM thật sự đọc.
+                search = lambda q, kk, store=store, chunks=chunks_by_strategy[name]: [
+                    doc for doc, _ in search_units(store, chunks, q, kk)]
                 metrics = rag_lib.evaluate_retrieval(search, golden, k=k)
                 rows.append({"chiến lược": name,
                              f"hit rate @{k}": f"{metrics['hit_rate']:.2f}",
