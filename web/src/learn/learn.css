@@ -1,0 +1,10 @@
+.learn-intro{max-width:720px;font-size:13px;line-height:1.6}
+.learn-intro code{font-family:var(--app-mono);font-size:12px}
+.learn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:18px}
+.learn-card{display:flex;flex-direction:column;gap:6px;padding:18px;text-decoration:none;transition:transform .45s var(--ux-spring),box-shadow .3s}
+.learn-card:hover{transform:translateY(-4px);box-shadow:0 0 0 1.5px var(--ux-accent),0 18px 40px -26px var(--ux-shadow-strong)}
+.learn-card:focus-visible{outline:2px solid var(--ux-accent);outline-offset:3px}
+.learn-card b{font-size:15px}
+.learn-card .muted{font-size:12.5px;line-height:1.5;flex:1}
+.learn-card .pill{align-self:flex-start}
+.learn-n{font-size:28px;font-weight:900;letter-spacing:-.04em;background:var(--ux-grad);-webkit-background-clip:text;background-clip:text;color:transparent}
