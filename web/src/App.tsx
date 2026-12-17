@@ -7,6 +7,8 @@ import { Toasts } from "./lucian/Toasts";
 import { useTheme } from "./lib/theme";
 import { Chat } from "./studio/Chat";
 import { Placeholder } from "./studio/Placeholder";
+import { RunDetail } from "./studio/RunDetail";
+import { Runs } from "./studio/Runs";
 
 const GROUPS: NavGroup[] = [
   {
@@ -64,6 +66,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/studio/chat" replace />} />
             <Route path="/studio/chat" element={<Chat />} />
+            <Route path="/studio/runs" element={<Runs />} />
+            <Route path="/studio/runs/:id" element={<RunDetail />} />
             <Route path="/studio/*" element={<Placeholder />} />
             <Route path="/learn/*" element={<Learn />} />
             <Route path="*" element={<Navigate to="/studio/chat" replace />} />

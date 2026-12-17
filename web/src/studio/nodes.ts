@@ -21,7 +21,7 @@ export function nextNode(decision: string): string | null {
 }
 
 /** Plain text from the small markdown the nodes write (**bold**, `code`, _italic_). */
-export const plain = (s: string) => (s || "").replace(/\*\*|`|_/g, "").replace(/\s+/g, " ").trim();
+export const plain = (s: string) => (s || "").replace(/\*\*|`/g, "").replace(/(^|\s)_([^_]+)_(?=\s|$)/g, "$1$2").replace(/\s+/g, " ").trim();
 
 const nf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 export const secs = (s: number) => `${nf.format(s)} s`;
