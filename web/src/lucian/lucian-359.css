@@ -1,0 +1,29 @@
+/* Lucian UX/UI Prompt #359 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#359 */
+/* Element CSS, unchanged. MiniRag adaptations are at the end of the file. */
+.u359{position:relative;width:340px;height:340px;border-radius:30px;overflow:hidden;background:var(--ux-surface);color:var(--ux-ink);box-shadow:0 0 0 1px var(--ux-line),0 30px 60px -36px var(--ux-shadow-strong)}
+.u359-hd{position:absolute;left:20px;right:18px;top:16px;display:flex;justify-content:space-between;align-items:center}
+.u359-hd b{font-size:14px;font-weight:900}
+.u359-seg{display:flex;padding:3px;border-radius:999px;background:var(--ux-surface-2);box-shadow:inset 0 0 0 1px var(--ux-line)}
+.u359-md{border:0;padding:4px 11px;border-radius:999px;background:none;color:var(--ux-ink-2);font:inherit;font-size:11px;font-weight:800;cursor:pointer;transition:background .2s,color .2s}
+.u359-md.is-on{background:var(--ux-ink);color:var(--ux-surface)}
+.u359-md:focus-visible{outline:2px solid var(--ux-accent);outline-offset:2px}
+.u359-sv{position:absolute;left:0;top:0;width:340px;height:340px}
+.u359-ax{stroke:var(--ux-line);stroke-width:2}
+.u359-at{font-size:10.5px;font-weight:800;fill:var(--ux-ink-3);text-anchor:middle}
+.u359-it{cursor:pointer;transition:opacity .25s}
+.u359-it .u359-ln{fill:none;stroke-width:2.4;stroke-linecap:round}
+.u359-it .u359-hz{fill:none;stroke:transparent;stroke-width:14}
+.u359-it circle{transform-box:fill-box;transform-origin:center}
+.u359-it text{font-size:11px;font-weight:700;fill:var(--ux-ink-2)}
+.u359-it text tspan{font-weight:900;fill:var(--ux-ink)}
+.u359.is-f .u359-it{opacity:.14}
+.u359.is-f .u359-it.is-hl{opacity:1}
+.u359.is-f .u359-it.is-hl .u359-ln{stroke-width:3.4}
+.u359-in{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:var(--ux-surface-2);box-shadow:inset 0 0 0 1px var(--ux-line);font-size:11px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.u359-in em{font-style:normal}
+
+/* --- MiniRag adaptations: the card compares two eval runs per tag (before -> after). It is wider
+   (the SVG keeps its 340x340 coordinates and scales to the card) and the posts are labelled
+   with the two runs. Up to 10 tags; values are 0..1 scores. */
+.u359{width:100%;max-width:560px;height:auto;aspect-ratio:1/1}
+.u359-sv{width:100%;height:100%}

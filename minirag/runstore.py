@@ -400,6 +400,19 @@ def eval_totals(data: dict) -> tuple[str, dict, dict]:
     return mode, totals, groups
 
 
+def iso_time(value) -> str | None:
+    """eval_cli and page 06 write times like "20261217-114251"; the database keeps ISO 8601."""
+    if not value:
+        return None
+    text = str(value)
+    for fmt in ("%Y%m%d-%H%M%S", "%Y%m%d_%H%M%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text[:len(datetime.now().strftime(fmt))], fmt).isoformat()
+        except ValueError:
+            continue
+    return text
+
+
 def record_eval_data(data: dict, *, source: str, file: str | None = None, eval_run_id: str | None = None,
                      created_at: str | None = None, path: Path | None = None) -> str:
     """Save one eval result dict (the same dict eval_cli and page 06 write to eval_runs/)."""
@@ -411,7 +424,7 @@ def record_eval_data(data: dict, *, source: str, file: str | None = None, eval_r
     rows = agentic.get("rows") if agentic else data.get("rows")
     return record_eval_run(source=source, mode=mode, config=config, totals=totals, groups=groups, rows=rows or [],
                            label=data.get("label", ""), golden_set=str(config.get("golden", "")), file=file,
-                           created_at=created_at or data.get("time"), eval_run_id=eval_run_id, path=path)
+                           created_at=created_at or iso_time(data.get("time")), eval_run_id=eval_run_id, path=path)
 
 
 def record_eval_file(path_json: Path, source: str | None = None, db: Path | None = None) -> str:
@@ -420,7 +433,7 @@ def record_eval_file(path_json: Path, source: str | None = None, db: Path | None
     path_json = Path(path_json)
     data = json.loads(path_json.read_text(encoding="utf-8"))
     name = path_json.name
-    created = data.get("time") or datetime.fromtimestamp(path_json.stat().st_mtime).isoformat()
+    created = iso_time(data.get("time")) or datetime.fromtimestamp(path_json.stat().st_mtime).isoformat()
     source = source or ("eval_cli" if name.startswith("cli_") else "page06")
     eval_id = "file-" + hashlib.sha1(name.encode()).hexdigest()[:12]
     return record_eval_data(data, source=source, file=name, eval_run_id=eval_id, created_at=created, path=db)
