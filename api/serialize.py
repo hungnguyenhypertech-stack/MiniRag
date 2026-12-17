@@ -2,14 +2,32 @@
 
 import json
 
-from minirag.retrieval.pipeline import short
+
+
+def source(n: int, path: str, section: str = "", text: str = "") -> dict:
+    """One numbered source as the chat shows it: [n] in the answer points to it."""
+    file = str(path).split("/")[-1]
+    where = section.split(" > ")[-1] if section else ""
+    return {"n": n, "label": f"{file} › {where}" if where else file, "file": file, "path": path,
+            "section": section, "text": text}
 
 
 def source_of(doc, n: int) -> dict:
+    """A source from a live Document (while the agent runs)."""
     meta = getattr(doc, "metadata", {}) or {}
-    return {"n": n, "label": short(doc), "file": str(meta.get("source", "")).split("/")[-1],
-            "path": meta.get("source", ""), "section": meta.get("section", ""),
-            "text": getattr(doc, "page_content", "")}
+    return source(n, meta.get("source", ""), str(meta.get("section", "") or ""), getattr(doc, "page_content", ""))
+
+
+def saved_sources(raw: str | None) -> list[dict]:
+    """The sources of a saved run (runs.sources_json). Runs saved before the text was kept hold [path, section]."""
+    out = []
+    for n, item in enumerate(json.loads(raw) if raw else [], start=1):
+        if isinstance(item, dict):
+            out.append(source(n, item.get("path", ""), item.get("section", ""), item.get("text", "")))
+        else:
+            path, section = (list(item) + ["", ""])[:2]
+            out.append(source(n, path, section))
+    return out
 
 
 def step_event(seq: int, entry: dict) -> dict:

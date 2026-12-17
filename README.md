@@ -108,7 +108,7 @@ Both apps start from the project folder. **Node.js 20 or newer** is needed for t
 ./start_app.sh
 ```
 
-Open http://localhost:5173. The script starts the API on port 8000 (interactive docs at http://localhost:8000/docs) and the web app on port 5173; Ctrl+C stops both. Screens:
+Open http://localhost:5173. The script starts the API on port 8000 (interactive docs at http://localhost:8000/docs) and the web app on port 5173; Ctrl+C stops both. If a port is busy (often an earlier run still going), it stops with a message; other ports: `API_PORT=8001 WEB_PORT=5174 ./start_app.sh`. Screens:
 
 | Screen | What it shows |
 |---|---|
@@ -321,7 +321,7 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 | Model download hangs | The first run needs access to huggingface.co. Behind a proxy, set `HTTPS_PROXY`. |
 | The first question is slow | Models load and documents are embedded once. Later questions are fast. |
 | Port 8501 already in use | `LEARN_PORT=8502 ./start_learn.sh` |
-| Port 8000 already in use | Another API is running (often an earlier `./start_app.sh`). Stop it, or `API_PORT=8001 ./start_app.sh` and set `MINIRAG_API=http://localhost:8001` for the web app. |
+| Port 8000 or 5173 already in use | Another copy is running (often an earlier `./start_app.sh`). Stop it, or `API_PORT=8001 WEB_PORT=5174 ./start_app.sh`. |
 
 ---
 
@@ -345,12 +345,13 @@ MiniRag/
 │   ├── evaluation/           metrics, LLM judge, agent and multi-turn evaluation
 │   ├── engine.py             builds the pipeline from a profile in config/profiles.toml
 │   ├── runstore.py           run log and evaluation results in var/minirag.db
-│   ├── tracing.py            traces for lesson 08
-│   └── lib.py                everything the lessons import as rag_lib, in one place
+│   ├── tracing.py            traces (lesson 08) and the masking of personal data used by the run log
+│   └── lib.py                one import for the lessons and eval_cli (what rag_lib used to offer)
 │
 ├── api/                      THE APP'S BACKEND (FastAPI): main.py, routes/, jobs.py
 ├── web/                      THE APP'S FRONTEND (React + Vite + TypeScript)
-│   └── src/  studio/ (screens), lucian/ (Lucian UX/UI elements), lib/ (API, SSE, text)
+│   └── src/  screens/ (one file per screen, plus chatStore/evalJobs that keep state across screens),
+│             lucian/ (Lucian UX/UI elements), lib/ (API, SSE, text), styles/ (tokens, layout)
 │
 ├── learn/                    THE LESSONS (Streamlit)
 │   ├── app.py                entry point: menu, home page, lesson 01
@@ -368,4 +369,4 @@ MiniRag/
 └── tests/                    pytest: core parity, run store, API
 ```
 
-Rule of thumb: code used by more than one app goes in `minirag/`; code that only draws a screen stays in `web/` (app) or `learn/` (lessons).
+Rule of thumb: code used by more than one of the app, the lessons and `eval_cli` goes in `minirag/`; code that only draws a screen stays in `web/` (app) or `learn/` (lessons).

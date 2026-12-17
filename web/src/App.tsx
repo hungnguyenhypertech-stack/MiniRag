@@ -1,38 +1,40 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { CommandPalette, type Command } from "./lucian/CommandPalette";
 import { Sidebar, icons, type NavGroup } from "./lucian/Sidebar";
 import { ThemeButton } from "./lucian/ThemeButton";
 import { Toasts } from "./lucian/Toasts";
 import { useTheme } from "./lib/theme";
-import { Chat } from "./studio/Chat";
-import { Eval } from "./studio/Eval";
-import { Agents, HealthPage, Knowledge } from "./studio/Info";
-import { Placeholder } from "./studio/Placeholder";
-import { RunDetail } from "./studio/RunDetail";
-import { Runs } from "./studio/Runs";
+import { Chat } from "./screens/Chat";
+import { newConversation } from "./screens/chatStore";
+import { startJob } from "./screens/evalJobs";
+import { Eval } from "./screens/Eval";
+import { Agents, HealthPage, Knowledge } from "./screens/Info";
+import { RunDetail } from "./screens/RunDetail";
+import { Runs } from "./screens/Runs";
 
 const GROUPS: NavGroup[] = [
   {
     title: "Agent RAG",
     items: [
-      { to: "/studio/chat", label: "Hỏi đáp", icon: icons.chat },
-      { to: "/studio/runs", label: "Nhật ký chạy", icon: icons.runs },
-      { to: "/studio/eval", label: "Đánh giá", icon: icons.eval },
-      { to: "/studio/agents", label: "Agent", icon: icons.agents },
-      { to: "/studio/knowledge", label: "Tài liệu", icon: icons.docs },
-      { to: "/studio/health", label: "Tình trạng", icon: icons.health },
+      { to: "/chat", label: "Hỏi đáp", icon: icons.chat },
+      { to: "/runs", label: "Nhật ký chạy", icon: icons.runs },
+      { to: "/eval", label: "Đánh giá", icon: icons.eval },
+      { to: "/agents", label: "Agent", icon: icons.agents },
+      { to: "/knowledge", label: "Tài liệu", icon: icons.docs },
+      { to: "/health", label: "Tình trạng", icon: icons.health },
     ],
   },
 ];
 
 const TITLES: [RegExp, string, string][] = [
-  [/^\/studio\/chat/, "Hỏi đáp với agent", "MiniRag"],
-  [/^\/studio\/runs\/./, "Chi tiết một lần chạy", "Nhật ký chạy"],
-  [/^\/studio\/runs/, "Nhật ký chạy", "MiniRag"],
-  [/^\/studio\/eval/, "Đánh giá", "MiniRag"],
-  [/^\/studio\/agents/, "Các bước của agent", "MiniRag"],
-  [/^\/studio\/knowledge/, "Tài liệu", "MiniRag"],
-  [/^\/studio\/health/, "Tình trạng hệ thống", "MiniRag"],
+  [/^\/chat/, "Hỏi đáp với agent", "MiniRag"],
+  [/^\/runs\/./, "Chi tiết một lần chạy", "Nhật ký chạy"],
+  [/^\/runs/, "Nhật ký chạy", "MiniRag"],
+  [/^\/eval/, "Đánh giá", "MiniRag"],
+  [/^\/agents/, "Các bước của agent", "MiniRag"],
+  [/^\/knowledge/, "Tài liệu", "MiniRag"],
+  [/^\/health/, "Tình trạng hệ thống", "MiniRag"],
 ];
 
 export default function App() {
@@ -44,9 +46,9 @@ export default function App() {
 
   const commands: Command[] = [
     ...GROUPS.flatMap((g) => g.items.map((i) => ({ group: "Đi tới", name: i.label, icon: "doc" as const, color: "linear-gradient(140deg,#8B6CFF,#5B8CFF)", run: () => navigate(i.to) }))),
-    { group: "Lệnh", name: "Hỏi câu mới", icon: "plus", run: () => navigate("/studio/chat") },
+    { group: "Lệnh", name: "Hỏi câu mới", icon: "plus", run: () => { newConversation(); navigate("/chat"); } },
     { group: "Lệnh", name: "Đổi sáng / tối", icon: "moon", run: toggle },
-    { group: "Lệnh", name: "Chạy eval retrieval", icon: "chart", run: () => navigate("/studio/eval?start=retrieval") },
+    { group: "Lệnh", name: "Chạy eval retrieval", icon: "chart", run: () => { startJob("retrieval"); navigate("/eval"); } },
   ];
 
   return (
@@ -63,21 +65,29 @@ export default function App() {
           <CommandPalette commands={commands} />
         </header>
         <div className="app-body">
+          <ErrorBoundary key={location.pathname}>
           <Routes>
-            <Route path="/" element={<Navigate to="/studio/chat" replace />} />
-            <Route path="/studio/chat" element={<Chat />} />
-            <Route path="/studio/runs" element={<Runs />} />
-            <Route path="/studio/runs/:id" element={<RunDetail />} />
-            <Route path="/studio/eval" element={<Eval />} />
-            <Route path="/studio/agents" element={<Agents />} />
-            <Route path="/studio/knowledge" element={<Knowledge />} />
-            <Route path="/studio/health" element={<HealthPage />} />
-            <Route path="/studio/*" element={<Placeholder />} />
-            <Route path="*" element={<Navigate to="/studio/chat" replace />} />
+            <Route path="/" element={<Navigate to="/chat" replace />} />
+            <Route path="/chat" element={<Chat />} />
+            <Route path="/runs" element={<Runs />} />
+            <Route path="/runs/:id" element={<RunDetail />} />
+            <Route path="/eval" element={<Eval />} />
+            <Route path="/agents" element={<Agents />} />
+            <Route path="/knowledge" element={<Knowledge />} />
+            <Route path="/health" element={<HealthPage />} />
+            {/* Links from before the screens moved out of /studio/ */}
+            <Route path="/studio/*" element={<StudioRedirect />} />
+            <Route path="*" element={<Navigate to="/chat" replace />} />
           </Routes>
+          </ErrorBoundary>
         </div>
       </main>
       <Toasts />
     </div>
   );
+}
+
+function StudioRedirect() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={pathname.replace(/^\/studio/, "") + search} replace />;
 }

@@ -86,7 +86,7 @@ export function PromptBox({ examples, chips, busy, variant, onSend, meta }: {
           </>
         ) : null}
         <div className="u233-bx"><div className="u233-in">
-          <textarea className="u233-tx" rows={2} aria-label="Câu hỏi cho agent"></textarea>
+          <textarea className="u233-tx" rows={2} maxLength={2000} aria-label="Câu hỏi cho agent"></textarea>
           <span className="u233-ph" aria-hidden="true"></span>
           <button type="button" className="u233-go" aria-label="Gửi câu hỏi" disabled>
             <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 12V2M2.5 6.5 7 2l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>

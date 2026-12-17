@@ -1,11 +1,10 @@
 // Studio > Đánh giá: the online numbers of real runs, the golden-set eval runs, and a comparison
 // of two eval runs per tag with the one-question noise band (docs/labs/00-baseline.md).
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { getJSON, postJSON } from "../lib/api";
+import { getJSON } from "../lib/api";
 import { SlopeChart } from "../lucian/SlopeChart";
 import { Stats } from "../lucian/Stats";
-import { toast } from "../lucian/Toasts";
+import { onJobDone, restore, startJob, useJob } from "./evalJobs";
 import { ms, nodeLabel, num, pct } from "./nodes";
 import "./eval.css";
 
@@ -25,14 +24,14 @@ type Compare = {
   changed: { id: string; question: string; category: string; before: number; after: number }[];
   noise: { one_question: number; scored_questions: number; note: string };
 };
-type Job = { job_id: string; status: string; progress: [number, number] | null; eval_run_id: string | null; log: string[]; elapsed_s: number };
 
 const COLS: [string, string, (v: number) => string][] = [
   ["recall@5", "recall@5", (v) => num(v)], ["raw.recall@5", "recall@5 câu gốc", (v) => num(v)], ["mrr", "MRR", (v) => num(v)], ["ndcg@10", "nDCG@10", (v) => num(v)],
   ["refused.not_in_docs", "Từ chối đúng", pct], ["refused.answerable", "Từ chối sai", pct],
   ["faithfulness", "Faithfulness", (v) => num(v, 2)], ["selective_accuracy", "Selective acc.", pct], ["coverage", "Coverage", pct],
 ];
-const MODE: Record<string, string> = { retrieval: "Retrieval", answers: "Trả lời + judge", agentic: "Agent", multiturn: "Nhiều lượt" };
+const MODE: Record<string, string> = { retrieval: "Retrieval", answers: "Trả lời + judge", agentic: "Agent", multiturn: "Câu hỏi nối tiếp" };
+const SOURCE: Record<string, string> = { page06: "Streamlit", learn: "Streamlit", eval_cli: "eval_cli", multiturn: "app", studio: "app" };
 const short = (v: number | null | undefined, unit: string) => (v == null ? "–" : unit === "s" ? (v / 1000).toFixed(1).replace(".", ",") : unit === "%" ? Math.round(v * 100) + "%" : String(v));
 
 export function Eval() {
@@ -42,37 +41,20 @@ export function Eval() {
   const [mode, setMode] = useState("all");
   const [pick, setPick] = useState<string[]>([]);
   const [cmp, setCmp] = useState<Compare | null>(null);
-  const [job, setJob] = useState<Job | null>(null);
-  const [params, setParams] = useSearchParams();
+  const job = useJob();
+  const [error, setError] = useState("");
 
-  const loadRuns = () => getJSON<{ runs: EvalRun[] }>("/api/eval/runs?limit=200").then((d) => setRuns(d.runs)).catch(() => {});
-  useEffect(() => { getJSON<Online>(`/api/metrics/online?days=${days}`).then(setOnline).catch(() => {}); }, [days]);
-  useEffect(() => { loadRuns(); }, []);
+  const loadRuns = () => getJSON<{ runs: EvalRun[] }>("/api/eval/runs?limit=200").then((d) => { setRuns(d.runs); setError(""); })
+    .catch(() => setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không."));
+  useEffect(() => { getJSON<Online>(`/api/metrics/online?days=${days}`).then(setOnline).catch(() => setOnline(null)); }, [days]);
+  useEffect(() => { loadRuns(); restore(); return onJobDone(loadRuns); }, []);
   useEffect(() => {
     if (pick.length !== 2) { setCmp(null); return; }
     const [b, a] = pick.map((id) => runs.find((r) => r.eval_run_id === id)!).sort((x, y) => y.created_at.localeCompare(x.created_at));
     getJSON<Compare>(`/api/eval/compare?a=${a.eval_run_id}&b=${b.eval_run_id}`).then(setCmp).catch(() => {});
   }, [pick]);
 
-  async function start(kind: "retrieval" | "agentic" | "multiturn") {
-    const j = kind === "multiturn"
-      ? await postJSON<Job>("/api/eval/multiturn", {})
-      : await postJSON<Job>("/api/eval/runs", { mode: kind, label: kind === "retrieval" ? "studio-retrieval" : "studio-agentic" });
-    setJob(j);
-    toast(kind === "retrieval" ? "Đã bắt đầu eval retrieval (khoảng 1 phút)" : kind === "multiturn" ? "Đã bắt đầu eval nhiều lượt (8 câu)" : "Đã bắt đầu eval agent (khá lâu với gemma4)");
-  }
-  useEffect(() => { if (params.get("start") === "retrieval") { setParams({}); start("retrieval"); } }, []);
-  useEffect(() => {
-    if (!job || job.status !== "running") return;
-    const id = window.setInterval(() => getJSON<Job>(`/api/jobs/${job.job_id}`).then((j) => {
-      setJob(j);
-      if (j.status !== "running") {
-        loadRuns();
-        toast(j.status === "done" ? "Eval run đã xong và có trong bảng" : "Eval run bị lỗi, xem log bên dưới", { error: j.status !== "done" });
-      }
-    }), 3000);
-    return () => clearInterval(id);
-  }, [job?.job_id, job?.status]);
+  const busy = job?.status === "running";
 
   const shown = runs.filter((r) => mode === "all" || r.mode === mode);
   const toggle = (id: string) => setPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2)));
@@ -90,7 +72,7 @@ export function Eval() {
         <div className="eval-head">
           <h2>Các lần chạy thật</h2>
           <div className="seg" role="group" aria-label="Khoảng thời gian">
-            {[1, 7, 30].map((d) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{d === 1 ? "Hôm nay" : `${d} ngày`}</button>)}
+            {[1, 7, 30].map((d) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{d === 1 ? "24 giờ" : `${d} ngày`}</button>)}
           </div>
         </div>
         <p className="muted eval-sub">Các số này đo được trên mọi run, không cần đáp án mẫu. Chúng cho biết agent chạy nhanh hay chậm và hay làm gì, chứ chưa nói trả lời đúng hay sai.</p>
@@ -126,17 +108,18 @@ export function Eval() {
             {["all", "retrieval", "answers", "agentic", "multiturn"].map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === "all" ? "Tất cả" : MODE[m]}</button>)}
           </div>
           <span className="grow" />
-          <button className="btn" type="button" disabled={job?.status === "running"} onClick={() => start("retrieval")}>Chạy eval retrieval</button>
-          <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("multiturn")}>Chạy eval nhiều lượt</button>
-          <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("agentic")}>Chạy eval agent (câu mẫu)</button>
+          <button className="btn" type="button" disabled={busy} onClick={() => startJob("retrieval")}>Chạy eval retrieval</button>
+          <button className="btn ghost" type="button" disabled={busy} onClick={() => startJob("multiturn")}>Chạy eval câu hỏi nối tiếp</button>
+          <button className="btn ghost" type="button" disabled={busy} onClick={() => startJob("agentic")}>Chạy eval agent (câu mẫu)</button>
         </div>
         {job ? (
           <div className="card eval-job">
-            <b>{job.status === "running" ? "Đang chạy" : job.status === "done" ? "Xong" : "Lỗi"}</b> · {job.elapsed_s.toFixed(0)} s
+            <b>{job.status === "running" ? "Đang chạy" : job.status === "done" ? "Xong" : job.status === "lost" ? "Không theo dõi được nữa" : "Lỗi"}</b> · {job.elapsed_s.toFixed(0)} s
             {job.progress ? ` · câu ${job.progress[0]}/${job.progress[1]}` : ""}
             <pre>{job.log.slice(-6).join("\n")}</pre>
           </div>
         ) : null}
+        {error ? <p className="eval-error">{error}</p> : null}
         <p className="muted eval-sub">Chọn hai dòng để so sánh. Chênh lệch nhỏ hơn một câu của golden set là nhiễu, chưa thể coi là cải thiện.</p>
         <div className="card eval-table-wrap">
           <table className="eval-table">
@@ -146,7 +129,7 @@ export function Eval() {
                 <tr key={r.eval_run_id} className={pick.includes(r.eval_run_id) ? "on" : ""} onClick={() => toggle(r.eval_run_id)}>
                   <td><input type="checkbox" checked={pick.includes(r.eval_run_id)} onChange={() => toggle(r.eval_run_id)} aria-label={`Chọn ${r.label || r.eval_run_id}`} onClick={(e) => e.stopPropagation()} /></td>
                   <td className="mono">{new Date(r.created_at).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td>
-                  <td>{r.label || <span className="muted">{r.source}</span>}</td>
+                  <td>{r.label || <span className="muted">{SOURCE[r.source] ?? r.source}</span>}</td>
                   <td><span className="pill">{MODE[r.mode] ?? r.mode}</span></td>
                   {COLS.map(([k, l, f]) => <td key={l} className="mono">{r.headline[k] == null ? "–" : f(r.headline[k])}</td>)}
                 </tr>
@@ -166,7 +149,7 @@ export function Eval() {
                 <thead><tr><th>Chỉ số</th><th>Trước</th><th>Sau</th><th>Chênh</th></tr></thead>
                 <tbody>
                   {cmp.deltas.filter((d) => d.delta != null).map((d) => {
-                    const noise = Math.abs(d.delta!) < cmp.noise.one_question && d.before! <= 1 && d.after! <= 1;
+                    const noise = Math.abs(d.delta!) < cmp.noise.one_question - 1e-9 && d.before! <= 1 && d.after! <= 1;
                     const good = d.lower_is_better ? d.delta! < 0 : d.delta! > 0;
                     return (
                       <tr key={d.metric}>

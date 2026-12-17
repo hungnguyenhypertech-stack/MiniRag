@@ -43,7 +43,8 @@ def test_eval_compare_reports_noise(client):
     out = client.get(f"/api/eval/compare?a={a}&b={b}").json()
     delta = next(d for d in out["deltas"] if d["metric"] == "recall@5")
     assert round(delta["delta"], 3) == -0.021
-    assert out["noise"]["one_question"] == round(1 / 48, 4)
+    assert out["noise"]["one_question"] == 1 / 48
+    assert abs(delta["delta"]) >= out["noise"]["one_question"] - 1e-9  # one question is a real change, not noise
     assert out["changed"][0]["id"] == "q1"
 
 

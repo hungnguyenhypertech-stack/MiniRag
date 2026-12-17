@@ -9,9 +9,10 @@ export type StepRow = { key: string; label: string; detail?: string; meta?: stri
 
 const ROW = 38;
 
-export function AgentSteps({ steps, running, startedAt, totalText, onPick }: {
+export function AgentSteps({ steps, running, failed, startedAt, totalText, onPick }: {
   steps: StepRow[];
   running: boolean;
+  failed?: boolean; // stopped or failed: the footer says so instead of "Xong"
   startedAt: number;
   totalText?: string;
   onPick?: (index: number) => void;
@@ -27,7 +28,7 @@ export function AgentSteps({ steps, running, startedAt, totalText, onPick }: {
   const fill = n > 1 ? lastActive / (n - 1) : 1;
   const live = steps.find((s) => s.state === "run");
   return (
-    <div className={"ux u454" + (running ? "" : " is-done")}>
+    <div className={"ux u454" + (running ? "" : " is-done") + (failed ? " is-failed" : "") + (onPick ? " is-pickable" : "")}>
       <div className="u454-c">
         <i className="u454-tr" aria-hidden="true" style={{ ["--u454-h" as string]: Math.max(0, (n - 1) * ROW) + "px" }}>
           <i style={{ ["--u454-p" as string]: fill.toFixed(3) }}></i>
@@ -52,11 +53,11 @@ export function AgentSteps({ steps, running, startedAt, totalText, onPick }: {
           </span>
           <span className="u454-fx">
             <span className="u454-fw" aria-hidden={!running}><b>Đang chạy</b><small className="u454-el">{Math.floor((now - startedAt) / 1000)} s</small></span>
-            <span className="u454-fd" aria-hidden={running}><b>Xong</b><small className="u454-tot">{totalText ? "· " + totalText : ""}</small></span>
+            <span className="u454-fd" aria-hidden={running}><b>{failed ? "Dừng" : "Xong"}</b><small className="u454-tot">{totalText ? "· " + totalText : ""}</small></span>
           </span>
         </div>
       </div>
-      <p className="u454-live" role="status">{running ? (live ? live.label + " đang chạy" : "") : "Agent đã chạy xong"}</p>
+      <p className="u454-live" role="status">{running ? (live ? live.label + " đang chạy" : "") : failed ? "Agent đã dừng" : "Agent đã chạy xong"}</p>
     </div>
   );
 }

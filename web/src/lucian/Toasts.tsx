@@ -154,15 +154,17 @@ export function Toasts() {
       const el = (e.target as HTMLElement).closest(".u435-t"), t = toasts.find((x) => x.el === el);
       if (t && !t.gone) { e.preventDefault(); e.stopPropagation(); dismiss(t); }
     };
-    rg.addEventListener("pointerenter", onEnter);
-    rg.addEventListener("pointerleave", onLeave);
-    rg.addEventListener("focusin", onFocusIn);
-    rg.addEventListener("focusout", onFocusOut);
-    rg.addEventListener("keydown", onKey);
+    const ac = new AbortController();  // removes every listener below on unmount (StrictMode mounts twice)
+    const on = { signal: ac.signal };
+    rg.addEventListener("pointerenter", onEnter, on);
+    rg.addEventListener("pointerleave", onLeave, on);
+    rg.addEventListener("focusin", onFocusIn, on);
+    rg.addEventListener("focusout", onFocusOut, on);
+    rg.addEventListener("keydown", onKey, on);
     const onToast = (e: Event) => make((e as CustomEvent).detail);
-    window.addEventListener("minirag:toast", onToast);
+    window.addEventListener("minirag:toast", onToast, on);
     return () => {
-      window.removeEventListener("minirag:toast", onToast);
+      ac.abort();
       timers.forEach(clearTimeout);
       toasts.forEach((t) => t.el.remove());
     };

@@ -16,3 +16,4 @@
 .run-io pre{max-height:320px;overflow:auto;margin:4px 0 0;padding:10px;border-radius:10px;background:var(--ux-surface);font-family:var(--app-mono);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .run-answer{font-size:14px;line-height:1.7}
 @media (max-width:760px){.run-io{grid-template-columns:1fr}}
+.run-sources{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

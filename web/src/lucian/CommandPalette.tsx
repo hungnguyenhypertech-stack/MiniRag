@@ -31,6 +31,10 @@ export function CommandPalette({ commands }: { commands: Command[] }) {
     const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
     let opts: HTMLElement[] = [], act = 0, closed = true, doneT = 0, closeT = 0;
     let found: Command[] = [];
+    // Every listener is added with this signal, so the cleanup removes them all (React StrictMode
+    // mounts twice in development; without this, Enter would run a command twice).
+    const ac = new AbortController();
+    const on = { signal: ac.signal };
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
     const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
     function hit(name: string, q: string) {
@@ -52,8 +56,8 @@ export function CommandPalette({ commands }: { commands: Command[] }) {
       list.innerHTML = html;
       opts = Array.from(list.querySelectorAll<HTMLElement>(".u046-op"));
       opts.forEach((o, i) => {
-        o.addEventListener("pointermove", () => { if (act !== i) mark(i); });
-        o.addEventListener("click", () => { mark(i); run(); });
+        o.addEventListener("pointermove", () => { if (act !== i) mark(i); }, on);
+        o.addEventListener("click", () => { mark(i); run(); }, on);
       });
       hl.style.opacity = n ? "1" : "0";
       mark(0, true);
@@ -87,26 +91,26 @@ export function CommandPalette({ commands }: { commands: Command[] }) {
       if (v) { input.value = ""; input.blur(); clearTimeout(closeT); closeT = window.setTimeout(() => { if (closed) { done.classList.remove("show"); render(); } }, 500); }
       else { done.classList.remove("show"); render(); input.focus(); }
     }
-    input.addEventListener("input", () => { if (closed) setClosed(false); render(); });
+    input.addEventListener("input", () => { if (closed) setClosed(false); render(); }, on);
     input.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (closed) setClosed(false); else mark(act + (e.key === "ArrowDown" ? 1 : -1)); }
       else if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (closed) setClosed(false); else run(); }
       else if (e.key === "Escape" && !closed) { e.preventDefault(); e.stopPropagation(); setClosed(true); }
-    });
-    field.addEventListener("pointerdown", () => { if (closed) { clearTimeout(doneT); setClosed(false); } });
+    }, on);
+    field.addEventListener("pointerdown", () => { if (closed) { clearTimeout(doneT); setClosed(false); } }, on);
     // Click outside the open palette folds it (the ::before overlay catches the click).
     const onRootDown = (e: PointerEvent) => { if (!closed && e.target === root) setClosed(true); };
-    root.addEventListener("pointerdown", onRootDown);
+    root.addEventListener("pointerdown", onRootDown, on);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); setClosed(!closed); }
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, on);
     root.classList.add("is-closed");
     key.textContent = mac ? "⌘K" : "Ctrl K";
     input.setAttribute("aria-expanded", "false");
     render();
     return () => {
-      document.removeEventListener("keydown", onKey);
+      ac.abort();
       clearTimeout(doneT); clearTimeout(closeT);
     };
   }, []);

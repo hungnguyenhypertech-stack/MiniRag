@@ -26,8 +26,9 @@ from minirag.runstore import config_hash
 
 PROFILES_FILE = PROJECT_DIR / "config" / "profiles.toml"
 
-_lock = threading.RLock()
+_lock = threading.Lock()                          # guards the two dicts below, held only briefly
 _cache: dict[tuple, object] = {}
+_building: dict[tuple, threading.Lock] = {}       # one lock per object being built
 
 
 def load_profiles(path: Path = PROFILES_FILE) -> dict[str, dict]:
@@ -70,10 +71,20 @@ def pipeline_settings(profile: dict) -> dict:
 
 
 def _cached(key: tuple, build):
+    """Build each object once. Only the builders of the SAME key wait for each other, so loading the
+    reranker for a chat does not block a request that only needs the documents."""
     with _lock:
-        if key not in _cache:
-            _cache[key] = build()
-        return _cache[key]
+        if key in _cache:
+            return _cache[key]
+        key_lock = _building.setdefault(key, threading.Lock())
+    with key_lock:
+        with _lock:
+            if key in _cache:
+                return _cache[key]
+        value = build()
+        with _lock:
+            _cache[key] = value
+        return value
 
 
 def documents():
@@ -145,4 +156,5 @@ def warm(profile: dict) -> dict:
 
 
 def is_loaded(kind: str) -> bool:
-    return any(key[0] == kind for key in _cache)
+    with _lock:
+        return any(key[0] == kind for key in _cache)

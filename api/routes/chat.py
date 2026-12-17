@@ -21,7 +21,7 @@ from fastapi import APIRouter
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
-from api.serialize import source_of, step_event
+from api.serialize import saved_sources, source_of, step_event
 from minirag import engine, runstore
 from minirag.conversation import condense
 from minirag.agents.graph import recursion_limit
@@ -40,64 +40,70 @@ class ChatRequest(BaseModel):
 
 def _run_graph(req: ChatRequest, emit) -> None:
     run_id = runstore.new_id()
-    name, profile = engine.get_profile(req.profile)
-    settings = engine.pipeline_settings(profile)
     conversation_id = req.conversation_id or runstore.new_id()
-    conn = runstore.connect()
-    turn = conn.execute("SELECT COUNT(*) FROM runs WHERE conversation_id = ?", (conversation_id,)).fetchone()[0] + 1
-    if turn == 1:
-        conn.execute("INSERT OR IGNORE INTO conversations (conversation_id, created_at, title) VALUES (?,?,?)",
-                     (conversation_id, runstore.now(), req.question[:80]))
-        conn.commit()
-    emit("run", {"run_id": run_id, "conversation_id": conversation_id, "turn": turn, "profile": name,
-                 "settings": settings})
+    name, settings, turn, profile = req.profile or "default", {}, None, None
     final, first_token_ms, seen = {}, None, 0
-    pre: list[dict] = []  # steps that run before the graph (level 7 rewrite), kept in the run log
+    pre: list[dict] = []  # steps that run before the graph (follow-up rewrite), kept in the run log
     standalone = None
     start = time.perf_counter()
+    emit("run", {"run_id": run_id, "conversation_id": conversation_id})
+    locked = False
     try:
-        with _run_lock:
-            if not engine.is_loaded("graph"):
-                emit("status", {"text": "Đang nạp embedding, vector store và reranker (chỉ lần đầu)..."})
-            graph, setup = engine.agent(profile)
-            start = time.perf_counter()
-            question = req.question
-            if turn > 1:  # level 7: rewrite the follow-up with the history, then run the graph unchanged
-                history = [dict(r) for r in conn.execute(
-                    "SELECT question, answer FROM runs WHERE conversation_id = ? AND status = 'ok' ORDER BY turn",
-                    (conversation_id,))]
-                emit("status", {"text": "Đang viết lại câu hỏi theo lịch sử chat..."})
-                t0 = time.perf_counter()
-                rewrite = condense(history, req.question, setup["provider"], setup["model"])
-                question = rewrite["standalone"]
-                standalone = question if rewrite["rewritten"] else None
-                entry = {"node": "condense", "seconds": time.perf_counter() - t0,
-                         "summary": f"Câu hỏi đứng độc lập: `{question}`" if rewrite["rewritten"]
-                         else "Câu hỏi đã đứng độc lập, giữ nguyên.",
-                         "decision": "→ route", "llm": [rewrite["llm"]] if rewrite["llm"] else [], "table": None}
-                pre.append(entry)
-                emit("rewrite", {"standalone": question, "rewritten": rewrite["rewritten"],
-                                 "same_topic": rewrite["same_topic"]})
-                emit("step", step_event(seen, entry))
-                seen += 1
-            inputs = {"question": question, "retries": 0, "trace": []}
-            config = {"recursion_limit": recursion_limit(setup["max_retries"])}
-            for mode, chunk in graph.stream(inputs, config=config, stream_mode=["values", "updates", "messages"]):
-                if mode == "values":
-                    final = chunk
-                elif mode == "updates":
-                    for update in chunk.values():
-                        for entry in (update or {}).get("trace", []):
-                            emit("step", step_event(seen, entry))
-                            seen += 1
-                elif mode == "messages":
-                    message, meta = chunk
-                    node = meta.get("langgraph_node")
-                    text = getattr(message, "content", "")
-                    if node in ANSWER_NODES and isinstance(text, str) and text:
-                        if first_token_ms is None:
-                            first_token_ms = (time.perf_counter() - start) * 1000
-                        emit("token", {"node": node, "text": text})
+        name, profile = engine.get_profile(req.profile)
+        settings = engine.pipeline_settings(profile)
+        if not _run_lock.acquire(blocking=False):
+            emit("status", {"text": "Đang chờ câu hỏi trước chạy xong..."})
+            _run_lock.acquire()
+        locked = True
+        # The turn is counted inside the lock, after the previous question of this chat was saved.
+        conn = runstore.connect()
+        turn = conn.execute("SELECT COUNT(*) FROM runs WHERE conversation_id = ?",
+                            (conversation_id,)).fetchone()[0] + 1
+        if turn == 1:
+            conn.execute("INSERT OR IGNORE INTO conversations (conversation_id, created_at, title) VALUES (?,?,?)",
+                         (conversation_id, runstore.now(), req.question[:80]))
+            conn.commit()
+        if not engine.is_loaded("graph"):
+            emit("status", {"text": "Đang nạp embedding, vector store và reranker (chỉ lần đầu)..."})
+        graph, setup = engine.agent(profile)
+        start = time.perf_counter()
+        question = req.question
+        if turn > 1:  # level 7: rewrite the follow-up with the history, then run the graph unchanged
+            history = [dict(r) for r in conn.execute(
+                "SELECT question, answer FROM runs WHERE conversation_id = ? AND status = 'ok' ORDER BY turn",
+                (conversation_id,))]
+            emit("status", {"text": "Đang viết lại câu hỏi theo lịch sử chat..."})
+            t0 = time.perf_counter()
+            rewrite = condense(history, req.question, setup["provider"], setup["model"])
+            question = rewrite["standalone"]
+            standalone = question if rewrite["rewritten"] else None
+            entry = {"node": "condense", "seconds": time.perf_counter() - t0,
+                     "summary": f"Câu hỏi đứng độc lập: `{question}`" if rewrite["rewritten"]
+                     else "Câu hỏi đã đứng độc lập, giữ nguyên.",
+                     "decision": "→ route", "llm": [rewrite["llm"]] if rewrite["llm"] else [], "table": None}
+            pre.append(entry)
+            emit("rewrite", {"standalone": question, "rewritten": rewrite["rewritten"],
+                             "same_topic": rewrite["same_topic"]})
+            emit("step", step_event(seen, entry))
+            seen += 1
+        inputs = {"question": question, "retries": 0, "trace": []}
+        config = {"recursion_limit": recursion_limit(setup["max_retries"])}
+        for mode, chunk in graph.stream(inputs, config=config, stream_mode=["values", "updates", "messages"]):
+            if mode == "values":
+                final = chunk
+            elif mode == "updates":
+                for update in chunk.values():
+                    for entry in (update or {}).get("trace", []):
+                        emit("step", step_event(seen, entry))
+                        seen += 1
+            elif mode == "messages":
+                message, meta = chunk
+                node = meta.get("langgraph_node")
+                text = getattr(message, "content", "")
+                if node in ANSWER_NODES and isinstance(text, str) and text:
+                    if first_token_ms is None:
+                        first_token_ms = (time.perf_counter() - start) * 1000
+                    emit("token", {"node": node, "text": text})
         total_ms = (time.perf_counter() - start) * 1000
         logged = {**final, "trace": pre + list(final.get("trace", []))}
         runstore.record_agent_run(logged, source="studio", config=settings, profile=name, question=req.question,
@@ -111,6 +117,9 @@ def _run_graph(req: ChatRequest, emit) -> None:
                        "standalone_question": standalone, "steps": seen})
     except Exception as error:
         total_ms = (time.perf_counter() - start) * 1000
+        if turn is None:  # failed before the run started (bad profile, database locked, ...)
+            emit("error", {"run_id": run_id, "message": f"{type(error).__name__}: {error}"})
+            return
         message = f"{type(error).__name__}: {error}"
         try:
             runstore.record_agent_run({**(final or {}), "trace": pre + list((final or {}).get("trace", []))}, source="studio", config=settings, profile=name,
@@ -119,6 +128,9 @@ def _run_graph(req: ChatRequest, emit) -> None:
         except Exception:
             traceback.print_exc()
         emit("error", {"run_id": run_id, "message": message})
+    finally:
+        if locked:
+            _run_lock.release()
 
 
 @router.post("/chat", response_class=EventSourceResponse)
@@ -143,23 +155,6 @@ async def chat(req: ChatRequest):
             break
         event, data = item
         yield ServerSentEvent(event=event, data=data)
-
-
-def _sources(raw) -> list[dict]:
-    """sources_json of a run -> the "sources" of a final event. Old runs saved [path, section] only."""
-    import json
-
-    out = []
-    for n, item in enumerate(json.loads(raw) if raw else [], start=1):
-        if isinstance(item, dict):
-            path, section, text = item.get("path", ""), item.get("section", ""), item.get("text", "")
-        else:
-            path, section, text = (list(item) + ["", ""])[:2] + [""]
-        file = str(path).split("/")[-1]
-        where = section.split(" > ")[-1] if section else ""
-        out.append({"n": n, "label": f"{file} › {where}" if where else file, "file": file, "path": path,
-                    "section": section, "text": text})
-    return out
 
 
 @router.get("/conversations")
@@ -198,7 +193,7 @@ def conversation(conversation_id: str):
                       "final": None if r["status"] != "ok" else {
                           "run_id": r["run_id"], "conversation_id": conversation_id, "answer": r["answer"] or "",
                           "route": r["route"], "grounded": r["grounded"], "sufficient": r["sufficient"],
-                          "retries": r["retries"] or 0, "sources": _sources(r["sources_json"]),
+                          "retries": r["retries"] or 0, "sources": saved_sources(r["sources_json"]),
                           "total_ms": r["total_ms"] or 0, "first_token_ms": r["first_token_ms"], "steps": len(steps),
                           "standalone_question": r["standalone_question"]}})
     return {"conversation_id": conversation_id, "turns": turns}

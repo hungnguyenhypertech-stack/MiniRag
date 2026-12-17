@@ -15,12 +15,5 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(KEY, theme);
   }, [theme]);
-  useEffect(() => {
-    const onToggle = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
-    window.addEventListener("minirag:toggle-theme", onToggle);
-    return () => window.removeEventListener("minirag:toggle-theme", onToggle);
-  }, []);
   return [theme, setTheme] as const;
 }
-
-export const toggleTheme = () => window.dispatchEvent(new Event("minirag:toggle-theme"));

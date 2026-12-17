@@ -34,7 +34,7 @@
 
 /* --- MiniRag adaptations ---------------------------------------------------------------
    The 340x300 demo stage becomes the app's left column: full height, no stage padding.
-   Nav groups (Studio / Learn) are list items with a small heading; the highlight still
+   Nav groups are list items with a small heading; the highlight still
    reads the active item's offsetTop, so it springs between groups too. */
 .u417{width:auto;height:100%;display:block;padding:12px 0 12px 12px}
 .u417-sb{height:100%;display:flex;flex-direction:column}

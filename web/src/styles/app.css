@@ -44,3 +44,4 @@ button{font:inherit}
   .app-body{padding:0 12px 16px 84px}
   .app-theme{right:12px}
 }
+.eval-error{margin:8px 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--ux-danger) 12%,transparent);color:var(--ux-danger);font-size:13px;font-weight:600}

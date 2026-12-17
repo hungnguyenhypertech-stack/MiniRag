@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from api.serialize import row
+from api.serialize import row, saved_sources
 from minirag import runstore
 
 router = APIRouter(tags=["runs"])
@@ -57,7 +57,9 @@ def get_run(run_id: str):
         span["llm_calls"] = [c for c in calls if c["span_seq"] == span["seq"]]
         span["retrievals"] = [c for c in chunks if c["span_seq"] == span["seq"]]
     feedback = [row(f) for f in conn.execute("SELECT * FROM feedback WHERE run_id = ? ORDER BY created_at", (run_id,))]
-    return {"run": row(r), "spans": spans, "feedback": feedback}
+    run = row(r)
+    run["sources"] = saved_sources(r["sources_json"])  # same shape as the chat's sources
+    return {"run": run, "spans": spans, "feedback": feedback}
 
 
 class Feedback(BaseModel):

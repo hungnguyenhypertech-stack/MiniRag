@@ -27,14 +27,23 @@ def eval_id_for(file_name: str) -> str:
     return "file-" + hashlib.sha1(file_name.encode()).hexdigest()[:12]
 
 
-def start(kind: str, args: list[str], label: str) -> dict:
-    job_id = uuid.uuid4().hex[:12]
-    job = {"job_id": job_id, "kind": kind, "label": label, "args": args, "status": "running",
+def _new_job(kind: str, label: str, args: list[str]) -> dict:
+    job = {"job_id": uuid.uuid4().hex[:12], "kind": kind, "label": label, "args": args, "status": "running",
            "started": time.time(), "finished": None, "lines": deque(maxlen=400), "eval_run_id": None,
            "returncode": None, "progress": None}
     with _lock:
-        _jobs[job_id] = job
-    threading.Thread(target=_run, args=(job,), daemon=True, name=f"job-{job_id}").start()
+        _jobs[job["job_id"]] = job
+    return job
+
+
+def running() -> dict | None:
+    """The job that is still running, if any (one eval at a time: they compete for the same models)."""
+    return next((public(j) for j in _jobs.values() if j["status"] == "running"), None)
+
+
+def start(kind: str, args: list[str], label: str) -> dict:
+    job = _new_job(kind, label, args)
+    threading.Thread(target=_run, args=(job,), daemon=True, name=f"job-{job['job_id']}").start()
     return public(job)
 
 
@@ -80,12 +89,8 @@ def start_thread(kind: str, label: str, target) -> dict:
     """A job that runs inside the API process (it shares the loaded models and the Qdrant client,
     which matters in Qdrant local mode where only one process may open qdrant_local/).
     target(progress) gets a function that appends a log line and returns the eval_run_id."""
-    job_id = uuid.uuid4().hex[:12]
-    job = {"job_id": job_id, "kind": kind, "label": label, "args": [], "status": "running",
-           "started": time.time(), "finished": None, "lines": deque(maxlen=400), "eval_run_id": None,
-           "returncode": None, "progress": None}
-    with _lock:
-        _jobs[job_id] = job
+    job = _new_job(kind, label, [])
+    job_id = job["job_id"]
 
     def progress(line: str) -> None:
         job["lines"].append(line)

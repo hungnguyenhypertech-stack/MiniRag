@@ -103,9 +103,9 @@ export function Chat() {
             {turns.map((t) => (
               <section key={t.id} className="chat-turn">
                 <div className="chat-steps">
-                  <AgentSteps steps={rows(t)} running={t.running} startedAt={t.startedAt}
+                  <AgentSteps steps={rows(t)} running={t.running} failed={!!t.error && !t.final} startedAt={t.startedAt}
                     totalText={t.final ? `${secs(t.final.total_ms / 1000)} · ${t.steps.reduce((n, s) => n + s.llm.length, 0)} lần gọi LLM` : undefined} />
-                  {t.runId && !t.running ? <Link className="chat-log" to={`/studio/runs/${t.runId}`}>Xem log chi tiết của run này →</Link> : null}
+                  {t.runId && !t.running ? <Link className="chat-log" to={`/runs/${t.runId}`}>Xem log chi tiết của run này →</Link> : null}
                 </div>
                 <div className="chat-answer">
                   <AnswerTurn question={t.question} standalone={t.standalone} streamText={t.tokens} generating={t.running} done={!!t.final}

@@ -60,7 +60,8 @@
 .u454-tr{height:var(--u454-h,114px)}
 .u454-t{overflow:hidden;text-overflow:ellipsis}
 .u454-t small{margin-left:8px;font-size:12px;font-weight:500;color:var(--ux-ink-3);-webkit-text-fill-color:var(--ux-ink-3)}
-.u454-s[data-s="done"]{cursor:pointer}
-.u454-s[data-s="done"]:hover .u454-t{color:var(--ux-accent)}
+.u454.is-pickable .u454-s[data-s="done"]{cursor:pointer}
+.u454.is-pickable .u454-s[data-s="done"]:hover .u454-t{color:var(--ux-accent)}
+.u454.is-failed .u454-ok{stroke:var(--ux-danger)}
 .u454-s[data-s="err"] .u454-d{box-shadow:inset 0 0 0 4.5px var(--ux-danger);opacity:1}
 .u454-s[data-s="err"] .u454-t{color:var(--ux-danger)}

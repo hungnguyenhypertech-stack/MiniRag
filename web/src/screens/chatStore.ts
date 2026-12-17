@@ -68,8 +68,13 @@ export async function load(conversationId: string) {
         standalone: t.standalone_question ?? undefined,
       })),
     });
-  } catch {
-    set({ loading: false, turns: [], conversationId: null });
+  } catch (err) {
+    // 404: the conversation is gone, forget it. Anything else (API restarting, not up yet): keep the
+    // id so the next visit can try again.
+    const gone = String(err).startsWith("Error: 404");
+    set({ loading: false, turns: [], conversationId: gone ? null : conversationId });
+    if (!gone) hydrated = false;
+    if (!gone) toast("Chưa mở lại được cuộc trò chuyện. API có thể đang khởi động; bạn mở lại màn Hỏi đáp sau ít giây.", { error: true });
   }
 }
 
@@ -113,16 +118,24 @@ export async function ask(question: string) {
   } catch (err) {
     const aborted = (err as Error).name === "AbortError";
     update(id, (t) => ({ ...t, running: false, error: aborted ? "Bạn đã dừng câu này. Agent vẫn chạy nốt ở server và run vẫn được ghi log." : String(err) }));
-    if (!aborted) toast("Không gọi được API. Bạn kiểm tra uvicorn đã chạy chưa.", { error: true });
+    const tooLong = String(err).includes("422");
+    if (tooLong) update(id, (t) => ({ ...t, error: "Câu hỏi dài quá (tối đa 2000 ký tự)." }));
+    else if (!aborted) toast("Không gọi được API. Bạn kiểm tra ./start_app.sh còn chạy không.", { error: true });
   } finally {
     controllers.delete(id);
-    update(id, (t) => (t.running ? { ...t, running: false } : t));
+    // The stream ended without "final" or "error" (the API stopped mid-answer, a proxy cut it, ...).
+    update(id, (t) => (t.running ? { ...t, running: false, error: t.error ?? "Kết nối với API bị ngắt trước khi agent trả lời xong. Run có thể vẫn được ghi trong Nhật ký chạy." } : t));
   }
 }
 
 export async function rate(t: Turn, rating: number) {
   if (!t.final) return;
-  await postJSON(`/api/runs/${t.final.run_id}/feedback`, { rating });
+  try {
+    await postJSON(`/api/runs/${t.final.run_id}/feedback`, { rating });
+  } catch {
+    toast("Chưa ghi được đánh giá. Bạn thử lại sau.", { error: true });
+    return;
+  }
   update(t.id, (x) => ({ ...x, rating }));
   toast(rating > 0 ? "Đã ghi: câu trả lời hữu ích" : "Đã ghi: câu trả lời chưa tốt");
 }

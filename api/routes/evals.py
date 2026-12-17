@@ -108,7 +108,8 @@ def compare(a: str, b: str):
             "b": {k: after[k] for k in ("eval_run_id", "label", "created_at", "mode", "config")},
             "deltas": deltas, "groups": groups, "changed": changed,
             # docs/labs/00-baseline.md: retrieval is deterministic, so the smallest real change is one question.
-            "noise": {"one_question": round(1 / scored, 4), "scored_questions": scored,
+            # Unrounded: a rounded value could be a hair above 1/n and mark a real one-question change as noise.
+            "noise": {"one_question": 1 / scored, "scored_questions": scored,
                       "note": "Chênh nhỏ hơn một câu thì chưa thể coi là cải thiện."}}
 
 
@@ -125,8 +126,15 @@ class EvalRequest(BaseModel):
     decompose: bool = False
 
 
+def _busy():
+    job = jobs.running()
+    if job:
+        raise HTTPException(409, f"Một eval run khác đang chạy ({job['label']}). Chờ nó xong rồi chạy tiếp.")
+
+
 @router.post("/eval/runs")
 def start_eval(req: EvalRequest):
+    _busy()
     args = ["--label", req.label]
     if req.mode == "retrieval":
         args.append("--retrieval-only")
@@ -150,6 +158,7 @@ def start_multiturn(profile: str | None = None):
     """Level 7: recall@5 of follow-up questions as typed, rewritten with the history, and the reference."""
     from minirag.evaluation import multiturn
 
+    _busy()
     return jobs.start_thread("multiturn", "multiturn", lambda progress: multiturn.run(profile, progress=progress))
 
 

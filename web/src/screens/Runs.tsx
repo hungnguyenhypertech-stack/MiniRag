@@ -35,11 +35,13 @@ export function Runs() {
   const [desc, setDesc] = useState(true);
   const prev = useRef<string[]>([]);
   const [moves, setMoves] = useState<Record<string, number>>({});
+  const [error, setError] = useState("");
   const navigate = useNavigate();
 
   useEffect(() => {
     getJSON<{ total: number; runs: RunRow[] }>(`/api/runs?limit=50${onlyErrors ? "&status=error" : ""}`)
-      .then((d) => { setRuns(d.runs); setTotal(d.total); prev.current = []; }).catch(() => {});
+      .then((d) => { setRuns(d.runs); setTotal(d.total); prev.current = []; setError(""); })
+      .catch(() => setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không."));
   }, [onlyErrors]);
 
   const order = useMemo(() => {
@@ -88,7 +90,7 @@ export function Runs() {
             return (
               <li key={r.run_id} className={"u317-r" + (d > 0 ? " up" : d < 0 ? " dn" : "")} tabIndex={0}
                 style={{ transform: `translateY(${pos * 48}px)` }}
-                onClick={() => navigate(`/studio/runs/${r.run_id}`)} onKeyDown={(e) => e.key === "Enter" && navigate(`/studio/runs/${r.run_id}`)}>
+                onClick={() => navigate(`/runs/${r.run_id}`)} onKeyDown={(e) => e.key === "Enter" && navigate(`/runs/${r.run_id}`)}>
                 <i style={{ ["--a" as string]: a, ["--b" as string]: b }} title={r.status !== "ok" ? "Lỗi" : r.route === "direct" ? "Trả lời thẳng" : r.refused ? "Từ chối" : "Trả lời từ tài liệu"}></i>
                 <b>{r.question}<small>{SOURCE[r.source] ?? r.source} · {r.status !== "ok" ? (r.error ?? "lỗi") : r.path.split(" → ").map(nodeLabel).slice(-1)[0]}</small></b>
                 <span className={"t" + (key === 0 ? " k" : "")}>{when(r.created_at)}</span>
@@ -99,7 +101,8 @@ export function Runs() {
             );
           })}
         </ul>
-        {!runs.length ? <p className="muted runs-empty">Chưa có run nào. Hỏi một câu ở màn Hỏi đáp để có run đầu tiên.</p> : null}
+        {error ? <p className="eval-error">{error}</p> : null}
+        {!runs.length && !error ? <p className="muted runs-empty">Chưa có run nào. Hỏi một câu ở màn Hỏi đáp để có run đầu tiên.</p> : null}
       </div>
     </div>
   );

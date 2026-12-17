@@ -14,7 +14,7 @@ port, so one command runs the whole app.
 
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,7 +24,7 @@ from api.routes import agents, chat, evals, health, kb, runs
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
 app = FastAPI(title="MiniRag API", version="0.1.0",
-              description="Agentic RAG over the MiniRag lessons: chat, run logs, evaluation, knowledge base.")
+              description="Agentic RAG over the MiniRag documents: chat, run logs, evaluation, knowledge base.")
 
 # The Vite dev server (web/, port 5173) calls the API from another port during development.
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -35,11 +35,15 @@ for module in (health, chat, runs, evals, agents, kb):
 
 if WEB_DIST.exists():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
+    DIST = WEB_DIST.resolve()
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        """Any other path is a page of the React app (client-side routing)."""
-        file = WEB_DIST / path
-        if path and file.is_file():
+        """Any other path is a page of the React app (client-side routing).
+        Unknown /api/... paths stay 404 (not the app's HTML), and no path may leave web/dist."""
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        file = (DIST / path).resolve()
+        if path and file.is_file() and file.is_relative_to(DIST):
             return FileResponse(file)
-        return FileResponse(WEB_DIST / "index.html")
+        return FileResponse(DIST / "index.html")

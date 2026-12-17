@@ -12,7 +12,9 @@ type Agent = { node: string; name: string; llm: boolean; optional?: string; desc
 
 export function Agents() {
   const [data, setData] = useState<{ agents: Agent[]; edges: { from: string; to: string; label: string }[] } | null>(null);
-  useEffect(() => { getJSON<typeof data>("/api/agents?days=30").then(setData).catch(() => {}); }, []);
+  const [error, setError] = useState("");
+  useEffect(() => { getJSON<typeof data>("/api/agents?days=30").then(setData).catch(() => setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không.")); }, []);
+  if (error) return <div className="page"><p className="eval-error">{error}</p></div>;
   if (!data) return <div className="page muted">Đang tải...</div>;
   return (
     <div className="page info">
@@ -49,8 +51,16 @@ export function Knowledge() {
   const [docs, setDocs] = useState<{ documents: Doc[]; total_chunks: number; strategy: string; size: number; overlap: number } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
-  useEffect(() => { getJSON<typeof docs>("/api/kb/documents").then(setDocs).catch(() => {}); }, []);
-  useEffect(() => { if (open) getJSON<{ chunks: Chunk[] }>(`/api/kb/chunks?source=${encodeURIComponent(open)}`).then((d) => setChunks(d.chunks)); }, [open]);
+  const [error, setError] = useState("");
+  useEffect(() => { getJSON<typeof docs>("/api/kb/documents").then(setDocs).catch(() => setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không.")); }, []);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;  // a slow answer for an earlier document must not replace the newer one
+    getJSON<{ chunks: Chunk[] }>(`/api/kb/chunks?source=${encodeURIComponent(open)}`)
+      .then((d) => current && setChunks(d.chunks)).catch(() => current && setError("Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không."));
+    return () => { current = false; };
+  }, [open]);
+  if (error) return <div className="page"><p className="eval-error">{error}</p></div>;
   if (!docs) return <div className="page muted">Đang tải (lần đầu phải nạp và chia chunk tài liệu)...</div>;
   const chapters = [...new Set(docs.documents.map((d) => d.chapter))];
   return (
@@ -89,6 +99,7 @@ export function HealthPage() {
   async function warm() {
     setWarming(true);
     try { const r = await postJSON<{ seconds: Record<string, number> }>("/api/warm", {}); toast(`Đã nạp xong trong ${Object.values(r.seconds).reduce((a, b) => a + b, 0).toFixed(0)} s`); load(); }
+    catch (e) { toast("Không nạp được model: " + String(e), { error: true }); }
     finally { setWarming(false); }
   }
   if (!h) return <div className="page muted">Đang kiểm tra...</div>;

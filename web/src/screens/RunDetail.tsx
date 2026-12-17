@@ -4,7 +4,7 @@
 // full prompt and response, and the chunks it retrieved.
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getJSON } from "../lib/api";
+import { getJSON, type Source } from "../lib/api";
 import { richText } from "../lib/text";
 import "../lucian/lucian-168.css";
 import { ms, nodeLabel, plain } from "./nodes";
@@ -28,11 +28,11 @@ export function RunDetail() {
   const { run, spans } = data;
   const total = Math.max(1, spans.reduce((m, s) => Math.max(m, s.start_ms + s.duration_ms), 0));
   const span = pick >= 0 ? spans[pick] : null;
-  const sources: [string, string][] = run.sources ?? [];
+  const sources: Source[] = run.sources ?? [];  // the API gives the same shape as the chat
 
   return (
     <div className="page run-detail">
-      <Link className="chat-log" to="/studio/runs">← Nhật ký chạy</Link>
+      <Link className="chat-log" to="/runs">← Nhật ký chạy</Link>
       <h2 className="run-q">{run.question}</h2>
       <div className="run-pills">
         <span className={"pill " + (run.status === "ok" ? "ok" : "bad")}>{run.status === "ok" ? "Chạy xong" : "Lỗi"}</span>
@@ -93,7 +93,7 @@ export function RunDetail() {
         <h3>Câu trả lời</h3>
         {run.error ? <p className="u086-err">{run.error}</p> : null}
         <div className="run-answer" dangerouslySetInnerHTML={{ __html: richText(run.answer || "") }} />
-        {sources.length ? <p className="muted">Nguồn: {sources.map(([file], i) => <span key={i} className="pill">{i + 1}. {file.split("/").pop()}</span>)}</p> : null}
+        {sources.length ? <p className="muted run-sources">Nguồn: {sources.map((s) => <span key={s.n} className="pill" title={s.path}>{s.n}. {s.label}</span>)}</p> : null}
       </section>
     </div>
   );

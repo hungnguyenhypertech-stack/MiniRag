@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Query
 
+from api.routes.runs import percentile
 from minirag import runstore
 from minirag.agents import graph as g
 
@@ -72,8 +73,7 @@ def agents(days: int = Query(7, ge=1, le=365)):
         parsed = [c for c in mine if c["parse_ok"] is not None]
         out.append({**a, "description": DESCRIPTIONS.get(a["node"], g.NODE_INFO.get(a["node"], "")), "prompt_hash": prompt_hash(a["prompts"]),
                     "prompt_texts": {n: prompt_text(n) for n in a["prompts"]},
-                    "stats": {"runs": len(ms), "p50_ms": ms[len(ms) // 2] if ms else None,
-                              "p95_ms": ms[int(len(ms) * 0.95)] if ms else None,
+                    "stats": {"runs": len(ms), "p50_ms": percentile(ms, 0.5), "p95_ms": percentile(ms, 0.95),
                               "llm_calls": len(mine),
                               "tokens_in_avg": round(statistics.mean(c["tokens_in"] or 0 for c in mine)) if mine else None,
                               "tokens_out_avg": round(statistics.mean(c["tokens_out"] or 0 for c in mine)) if mine else None,
