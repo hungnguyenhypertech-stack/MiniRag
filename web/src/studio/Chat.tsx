@@ -1,33 +1,14 @@
 // Studio > Chat: ask the agent, watch every node work, read the answer with its sources.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { getJSON, postJSON, type FinalEvent, type GoldenItem, type Profile, type StepEvent } from "../lib/api";
-import { postSSE } from "../lib/sse";
+import { getJSON, type GoldenItem, type Profile } from "../lib/api";
 import { AgentSteps, type StepRow } from "../lucian/AgentSteps";
 import { AnswerTurn } from "../lucian/AnswerTurn";
 import { CitedAnswer } from "../lucian/CitedAnswer";
 import { PromptBox } from "../lucian/PromptBox";
-import { toast } from "../lucian/Toasts";
+import { ask, hydrate, listConversations, load, newConversation, rate, setProfile, stop, useChat, type ConversationSummary, type Turn } from "./chatStore";
 import { nextNode, nodeLabel, plain, secs } from "./nodes";
 import "./chat.css";
-
-type Turn = {
-  id: number;
-  question: string;
-  profile: string;
-  steps: StepEvent[];
-  status?: string;
-  tokens: string;
-  tokenNode?: string;
-  final?: FinalEvent;
-  error?: string;
-  running: boolean;
-  startedAt: number;
-  runId?: string;
-  rating?: number;
-  standalone?: string;
-  controller?: AbortController;
-};
 
 const CHIPS = [
   { label: "Phân kỳ KL", question: "Phân kỳ KL có đối xứng không?" },
@@ -56,15 +37,15 @@ function rows(t: Turn): StepRow[] {
 }
 
 export function Chat() {
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const { turns, profile, loading, conversationId } = useChat();
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [profile, setProfile] = useState("default");
   const [examples, setExamples] = useState<string[]>([]);
-  const conversation = useRef<string | null>(null);
+  const [history, setHistory] = useState<ConversationSummary[] | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const busy = turns.some((t) => t.running);
 
   useEffect(() => {
+    hydrate();
     getJSON<{ profiles: Profile[] }>("/api/profiles").then((d) => setProfiles(d.profiles)).catch(() => {});
     getJSON<{ items: GoldenItem[] }>("/api/golden")
       .then((d) => setExamples(d.items.filter((i) => i.category !== "no_retrieval" && i.question.length < 70)
@@ -73,39 +54,10 @@ export function Chat() {
   }, []);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [turns.length]);
 
-  const update = (id: number, fn: (t: Turn) => Turn) => setTurns((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
-
-  async function ask(question: string) {
-    const id = Date.now();
-    const controller = new AbortController();
-    setTurns((ts) => [...ts, { id, question, profile, steps: [], tokens: "", running: true, startedAt: Date.now(), controller }]);
-    try {
-      await postSSE("/api/chat", { question, profile, conversation_id: conversation.current }, (event, data) => {
-        if (event === "run") {
-          conversation.current = data.conversation_id;
-          update(id, (t) => ({ ...t, runId: data.run_id }));
-        } else if (event === "status") update(id, (t) => ({ ...t, status: data.text }));
-        else if (event === "step") update(id, (t) => ({ ...t, status: undefined, steps: [...t.steps, data as StepEvent],
-          // The Verifier can send the answer back to "generate": the new answer starts from empty.
-          tokens: nextNode((data as StepEvent).decision) === "generate" ? "" : t.tokens }));
-        else if (event === "token") update(id, (t) => ({ ...t, tokens: t.tokenNode && t.tokenNode !== data.node ? data.text : t.tokens + data.text, tokenNode: data.node }));
-        else if (event === "final") update(id, (t) => ({ ...t, final: data as FinalEvent, running: false }));
-        else if (event === "error") update(id, (t) => ({ ...t, error: data.message, running: false }));
-      }, controller.signal);
-    } catch (err) {
-      const aborted = (err as Error).name === "AbortError";
-      update(id, (t) => ({ ...t, running: false, error: aborted ? "Bạn đã dừng câu này. Agent vẫn chạy nốt ở server và run vẫn được ghi log." : String(err) }));
-      if (!aborted) toast("Không gọi được API. Bạn kiểm tra uvicorn đã chạy chưa.", { error: true });
-    }
-    update(id, (t) => (t.running ? { ...t, running: false } : t));
-  }
-
-  async function rate(t: Turn, rating: number) {
-    if (!t.final) return;
-    await postJSON(`/api/runs/${t.final.run_id}/feedback`, { rating });
-    update(t.id, (x) => ({ ...x, rating }));
-    toast(rating > 0 ? "Đã ghi: câu trả lời hữu ích" : "Đã ghi: câu trả lời chưa tốt");
-  }
+  const toggleHistory = () => {
+    if (history) { setHistory(null); return; }
+    listConversations().then((d) => setHistory(d.conversations)).catch(() => setHistory([]));
+  };
 
   const meta = useMemo(() => (
     <>
@@ -116,19 +68,33 @@ export function Chat() {
           ))}
         </select>
       </label>
+      <button type="button" className="btn ghost" aria-expanded={!!history} onClick={toggleHistory}>Lịch sử chat</button>
       {turns.length ? (
-        <button type="button" className="btn ghost" disabled={busy} onClick={() => { setTurns([]); conversation.current = null; }}>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => { newConversation(); setHistory(null); }}>
           Cuộc trò chuyện mới
         </button>
       ) : null}
     </>
-  ), [profile, profiles, busy, turns.length]);
+  ), [profile, profiles, busy, turns.length, history]);
+
+  const historyPanel = history ? (
+    <div className="card chat-history" role="dialog" aria-label="Lịch sử chat">
+      {history.length ? history.map((c) => (
+        <button key={c.conversation_id} type="button" aria-current={c.conversation_id === conversationId}
+          onClick={() => { load(c.conversation_id); setHistory(null); }}>
+          <b>{c.title}</b>
+          <small>{c.turns} câu · {new Date(c.last_at).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</small>
+        </button>
+      )) : <p className="muted">Chưa có cuộc trò chuyện nào.</p>}
+    </div>
+  ) : null;
 
   return (
     <div className="page chat">
-      {turns.length === 0 ? (
+      {loading ? <p className="muted chat-note">Đang mở lại cuộc trò chuyện...</p> : turns.length === 0 ? (
         <div className="chat-hero">
           <PromptBox variant="hero" examples={examples} chips={CHIPS} busy={busy} onSend={ask} meta={meta} />
+          {historyPanel}
           <p className="chat-note muted">Mỗi câu hỏi đi qua graph LangGraph của cấp 6: Router, viết lại câu hỏi, tìm hybrid và rerank, Grader, viết câu trả lời, rồi kiểm tra bám nguồn. Từ câu thứ hai, câu hỏi tiếp theo được viết lại thành câu đứng độc lập dựa trên lịch sử chat (cấp 7), nên bạn hỏi kiểu "còn nó thì sao?" được. Mọi bước được ghi vào nhật ký chạy.</p>
         </div>
       ) : (
@@ -144,7 +110,7 @@ export function Chat() {
                 <div className="chat-answer">
                   <AnswerTurn question={t.question} standalone={t.standalone} streamText={t.tokens} generating={t.running} done={!!t.final}
                     error={t.error}
-                    onStop={() => t.controller?.abort()}
+                    onStop={() => stop(t.id)}
                     onRegenerate={busy ? undefined : () => ask(t.question)}
                     extra={t.final ? (
                       <span className="chat-rate">
@@ -162,6 +128,7 @@ export function Chat() {
             <div ref={bottom} />
           </div>
           <div className="chat-dock">
+            {historyPanel}
             <PromptBox variant="dock" examples={examples} chips={CHIPS} busy={busy} onSend={ask} meta={meta} />
           </div>
         </>

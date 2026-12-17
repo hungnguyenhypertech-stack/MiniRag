@@ -41,4 +41,4 @@
 .u046.is-closed .u046-pal{pointer-events:none}
 .u046.is-closed .u046-field{pointer-events:auto}
 .u046:not(.is-closed)::before{content:"";position:fixed;inset:0;pointer-events:auto}
-@media (max-width:760px){.u046{right:12px;width:calc(100vw - 96px)}.u046.is-closed .u046-field{padding:0 10px}.u046.is-closed .u046-in::placeholder{color:transparent}}
+@media (max-width:760px){.u046{right:56px;width:calc(100vw - 140px)}.u046.is-closed .u046-field{padding:0 10px}.u046.is-closed .u046-in::placeholder{color:transparent}}

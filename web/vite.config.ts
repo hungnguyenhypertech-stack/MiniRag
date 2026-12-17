@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": { target: "http://localhost:8000", changeOrigin: true } },
+    // MINIRAG_API lets a second copy of the app talk to another API port.
+    proxy: { "/api": { target: process.env.MINIRAG_API ?? "http://localhost:8000", changeOrigin: true } },
   },
 });

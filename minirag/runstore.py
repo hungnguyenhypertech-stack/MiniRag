@@ -258,7 +258,12 @@ def record_agent_run(final: dict, *, source: str, config: dict | None = None, pr
     tokens_out = sum(v for v in (_int(c.get("tokens_out")) for c in calls) if v)
     prompt_tokens = [v for v in (_int(c.get("prompt_tokens")) for c in calls) if v]
     answer = (final or {}).get("answer", "") or ""
-    sources = [_doc_fields(doc)[:2] for doc in (final or {}).get("relevant", [])]
+    # The sources the answer's [n] refer to, with their text, so a saved chat can show them again.
+    sources = []
+    for doc in (final or {}).get("relevant", []):
+        meta = getattr(doc, "metadata", {}) or {}
+        sources.append({"path": meta.get("source", ""), "section": str(meta.get("section", "") or ""),
+                        "text": getattr(doc, "page_content", "")})
     if total_ms is None:
         total_ms = sum(e.get("seconds", 0) for e in trace) * 1000
     from minirag.evaluation.judge import is_refusal  # local import: judge pulls in the LLM stack

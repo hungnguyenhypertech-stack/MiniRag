@@ -2,7 +2,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-
 import { Learn } from "./learn/Learn";
 import { CommandPalette, type Command } from "./lucian/CommandPalette";
 import { Sidebar, icons, type NavGroup } from "./lucian/Sidebar";
-import { ThemeSwitch } from "./lucian/ThemeSwitch";
+import { ThemeButton } from "./lucian/ThemeButton";
 import { Toasts } from "./lucian/Toasts";
 import { useTheme } from "./lib/theme";
 import { Chat } from "./studio/Chat";
@@ -54,7 +54,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar groups={GROUPS} footer={<ThemeSwitch dark={theme === "dark"} onToggle={toggle} />} />
+      <Sidebar groups={GROUPS} />
       <main className="app-main">
         <header className="app-top">
           <div>
@@ -62,6 +62,7 @@ export default function App() {
             <h1>{title}</h1>
           </div>
           <span className="grow" />
+          <div className="app-theme"><ThemeButton dark={theme === "dark"} onToggle={toggle} /></div>
           <CommandPalette commands={commands} />
         </header>
         <div className="app-body">

@@ -15,6 +15,8 @@ button{font:inherit}
 .app-top h1{margin:0;font-size:17px;font-weight:800;letter-spacing:-.02em}
 .app-top .crumb{font-size:12.5px;font-weight:600;color:var(--ux-ink-3)}
 .app-top .grow{flex:1}
+/* The theme button sits left of the folded command palette pill (360px wide, 24px from the edge). */
+.app-theme{position:absolute;right:396px;top:14px;z-index:51}
 .app-body{flex:1;min-height:0;overflow:auto;padding:0 24px 24px}
 .page{max-width:1180px;margin:0 auto}
 
@@ -40,4 +42,5 @@ button{font:inherit}
   .app-top .crumb{display:none}
   .app-top h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .app-body{padding:0 12px 16px 84px}
+  .app-theme{right:12px}
 }

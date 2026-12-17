@@ -145,9 +145,60 @@ async def chat(req: ChatRequest):
         yield ServerSentEvent(event=event, data=data)
 
 
+def _sources(raw) -> list[dict]:
+    """sources_json of a run -> the "sources" of a final event. Old runs saved [path, section] only."""
+    import json
+
+    out = []
+    for n, item in enumerate(json.loads(raw) if raw else [], start=1):
+        if isinstance(item, dict):
+            path, section, text = item.get("path", ""), item.get("section", ""), item.get("text", "")
+        else:
+            path, section, text = (list(item) + ["", ""])[:2] + [""]
+        file = str(path).split("/")[-1]
+        where = section.split(" > ")[-1] if section else ""
+        out.append({"n": n, "label": f"{file} › {where}" if where else file, "file": file, "path": path,
+                    "section": section, "text": text})
+    return out
+
+
+@router.get("/conversations")
+def conversations(limit: int = 30):
+    """Recent conversations, newest first, for the chat history list."""
+    conn = runstore.connect()
+    rows = conn.execute(
+        "SELECT r.conversation_id, COALESCE(c.title, MIN(r.question)) AS title, MIN(r.created_at) AS started,"
+        " MAX(r.created_at) AS last_at, COUNT(*) AS turns FROM runs r"
+        " LEFT JOIN conversations c ON c.conversation_id = r.conversation_id"
+        " WHERE r.source = 'studio' AND r.conversation_id IS NOT NULL"
+        " GROUP BY r.conversation_id ORDER BY last_at DESC LIMIT ?", (limit,)).fetchall()
+    return {"conversations": [dict(r) for r in rows]}
+
+
 @router.get("/conversations/{conversation_id}")
 def conversation(conversation_id: str):
+    """Every turn of a conversation with what the chat needs to draw it again: steps, answer, sources."""
     conn = runstore.connect()
-    rows = conn.execute("SELECT run_id, turn, created_at, question, answer, route, grounded, status, total_ms"
-                        " FROM runs WHERE conversation_id = ? ORDER BY turn", (conversation_id,)).fetchall()
-    return {"conversation_id": conversation_id, "turns": [dict(r) for r in rows]}
+    runs = conn.execute("SELECT * FROM runs WHERE conversation_id = ? ORDER BY turn", (conversation_id,)).fetchall()
+    turns = []
+    for r in runs:
+        spans = conn.execute("SELECT seq, node, duration_ms, summary, decision FROM spans WHERE run_id = ? ORDER BY seq",
+                             (r["run_id"],)).fetchall()
+        calls = conn.execute("SELECT span_seq, name, seconds, tokens_in, tokens_out, prompt_tokens FROM llm_calls"
+                             " WHERE run_id = ?", (r["run_id"],)).fetchall()
+        steps = [{"seq": s["seq"], "node": s["node"], "seconds": (s["duration_ms"] or 0) / 1000,
+                  "summary": s["summary"] or "", "decision": s["decision"] or "", "table": None,
+                  "llm": [{k: c[k] for k in ("name", "seconds", "tokens_in", "tokens_out", "prompt_tokens")}
+                          for c in calls if c["span_seq"] == s["seq"]]} for s in spans]
+        rating = conn.execute("SELECT rating FROM feedback WHERE run_id = ? ORDER BY created_at DESC LIMIT 1",
+                              (r["run_id"],)).fetchone()
+        turns.append({"run_id": r["run_id"], "turn": r["turn"], "created_at": r["created_at"], "question": r["question"],
+                      "standalone_question": r["standalone_question"], "profile": r["profile"], "status": r["status"],
+                      "error": r["error"], "steps": steps, "rating": rating[0] if rating else None,
+                      "final": None if r["status"] != "ok" else {
+                          "run_id": r["run_id"], "conversation_id": conversation_id, "answer": r["answer"] or "",
+                          "route": r["route"], "grounded": r["grounded"], "sufficient": r["sufficient"],
+                          "retries": r["retries"] or 0, "sources": _sources(r["sources_json"]),
+                          "total_ms": r["total_ms"] or 0, "first_token_ms": r["first_token_ms"], "steps": len(steps),
+                          "standalone_question": r["standalone_question"]}})
+    return {"conversation_id": conversation_id, "turns": turns}

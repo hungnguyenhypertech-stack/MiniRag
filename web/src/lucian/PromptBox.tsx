@@ -30,8 +30,8 @@ export function PromptBox({ examples, chips, busy, variant, onSend, meta }: {
       clearTimeout(phT);
       if (tx.value || r.classList.contains("is-run")) { ph.textContent = ""; return; }
       const list = ex.current, s = Array.from(list[k % list.length]);
-      if (rm) { ph.textContent = list[k % list.length]; k = (k + 1) % list.length; phT = window.setTimeout(phTick, 2600); return; }
-      pos += dir; ph.textContent = s.slice(0, pos).join("");
+      if (rm) { ph.textContent = "Ví dụ: " + list[k % list.length]; k = (k + 1) % list.length; phT = window.setTimeout(phTick, 2600); return; }
+      pos += dir; ph.textContent = "Ví dụ: " + s.slice(0, pos).join("");
       let wait = 55;
       if (dir > 0 && pos >= s.length) { dir = -1; wait = 1500; }
       else if (dir < 0 && pos <= 0) { dir = 1; k = (k + 1) % list.length; wait = 350; }

@@ -1,0 +1,21 @@
+/* Lucian UX/UI Prompt #219 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#219 */
+/* Element CSS for the header button, unchanged (the demo page inside the 340x340 card is not used).
+   MiniRag adaptations are at the end of the file. */
+.u219-tg{width:32px;height:32px;border:0;border-radius:10px;background:var(--card);box-shadow:inset 0 0 0 1px var(--ln);color:var(--fg);display:grid;place-items:center;cursor:pointer}
+.u219-tg:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.u219-tg svg{grid-area:1/1;width:16px;height:16px;transition:transform .6s cubic-bezier(.3,1.4,.5,1)}
+
+/* --- MiniRag adaptations ---------------------------------------------------------------
+   The element reveals a dark copy of its demo page in a circle from the button. In the app the
+   whole page changes theme, so the same circle (.7s, cubic-bezier(.65,0,.35,1)) is drawn with the
+   View Transitions API from the button's centre. The button reads the app's --ux-* tokens. */
+.u219-tg{--card:var(--ux-surface);--ln:var(--ux-line-2);--fg:var(--ux-ink);--ac:var(--ux-accent);width:36px;height:36px;border-radius:11px}
+.u219-tg .u219-sun{color:var(--fg)}
+.u219-tg .u219-moon{color:transparent}
+.u219-tg.is-dark .u219-sun{color:transparent}
+.u219-tg.is-dark .u219-moon{color:var(--fg)}
+.u219-tg.is-dark svg{transform:rotate(-90deg)}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-new(root){clip-path:circle(0px at var(--u219-cx,100%) var(--u219-cy,0px));animation:u219-reveal .7s cubic-bezier(.65,0,.35,1) forwards}
+@keyframes u219-reveal{to{clip-path:circle(var(--u219-r,150vmax) at var(--u219-cx,100%) var(--u219-cy,0px))}}
+@media (prefers-reduced-motion: reduce){::view-transition-new(root){animation:none;clip-path:none}}
