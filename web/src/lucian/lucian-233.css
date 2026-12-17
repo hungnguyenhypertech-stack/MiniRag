@@ -61,3 +61,8 @@
 .u233-bx{display:grid}
 .u233-in{height:auto}
 .u233-meta{flex-wrap:wrap}.u233-meta .select{max-width:min(320px,62vw)}
+/* The element turns the textarea's outline off (.u233-tx{outline:none}), but the shared
+   ".ux :focus-visible" ring is more specific and drew a square inside the round box. The
+   glowing border is the focus sign here, so it brightens instead. */
+.u233 .u233-tx:focus-visible{outline:none}
+.u233-bx:focus-within{box-shadow:0 0 0 4px var(--ux-accent-soft)}
