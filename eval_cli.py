@@ -690,6 +690,13 @@ def save(result: dict) -> Path:
     # Agentic runs already have a file (written after every question): overwrite it.
     path = Path(result.pop("saved_to")) if result.get("saved_to") else unique_path(result)
     path.write_text(json.dumps(result, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    # Also keep the run in var/minirag.db, so the Studio dashboard shows it next to the others.
+    try:
+        from minirag import runstore
+
+        runstore.record_eval_file(path, source="eval_cli")
+    except Exception as error:  # the JSON file is the source of truth; the database is a copy
+        print(f"  ! could not record the run in SQLite: {error}")
     return path
 
 

@@ -46,6 +46,7 @@ from datetime import datetime
 import streamlit as st
 
 import rag_lib
+from minirag import runstore
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
 from ui_help import HELP, embedding_model_picker  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
@@ -456,6 +457,13 @@ def page_07_agentic():
             return
         result.update(question=question, expected=expected, max_retries=max_retries,
                       seconds=time.perf_counter() - start)
+        # Lưu run vào var/minirag.db để xem lại trên Studio (màn Runs). Lỗi khi ghi log không làm hỏng trang.
+        try:
+            runstore.record_agent_run(result["final"], source="learn", question=question,
+                                      config={k: v for k, v in setup.items() if k != "scope"},
+                                      total_ms=result["seconds"] * 1000)
+        except Exception as error:
+            st.warning(f"Không ghi được run vào SQLite: {error}")
         st.session_state["agentic_run"] = result
         st.rerun()  # chạy lại trang để sơ đồ graph phía trên tô màu đường đi vừa chạy
 

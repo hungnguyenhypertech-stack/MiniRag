@@ -210,6 +210,13 @@ def save_run(run: dict) -> tuple[Path, Path]:
     # "utf-8-sig" để Excel mở tiếng Việt không lỗi font.
     csv_path = stem.with_suffix(".csv")
     csv_path.write_text(csv_text(run["rows"]), encoding="utf-8-sig")
+    # Bản sao trong var/minirag.db cho dashboard của Studio. File JSON vẫn là bản gốc.
+    try:
+        from minirag import runstore
+
+        runstore.record_eval_file(json_path, source="page06")
+    except Exception as error:
+        print(f"! Không ghi được lần chạy vào SQLite: {error}")
     return json_path, csv_path
 
 def load_saved_runs() -> list[dict]:

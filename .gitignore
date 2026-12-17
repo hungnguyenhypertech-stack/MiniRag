@@ -37,3 +37,6 @@ models/
 *.zip
 *.tar.gz
 .DS_Store
+
+# SQLite run store and other generated data of the redesign (minirag/runstore.py)
+var/
