@@ -83,10 +83,16 @@ from pathlib import Path
 
 from langchain_core.vectorstores import InMemoryVectorStore
 
-import rag_lib
-from minirag import basics as step01
-EVAL_DIR = Path(__file__).parent / "eval_runs"
-DEFAULT_GOLDEN = Path(__file__).parent / "golden_set_all_vi.json"
+ROOT = Path(__file__).resolve().parent.parent  # the project folder, so `python eval/eval_cli.py` finds minirag/
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from minirag import basics as step01  # noqa: E402
+from minirag import lib as rag_lib  # noqa: E402
+from minirag import store as vector_db  # noqa: E402
+
+EVAL_DIR = ROOT / "eval_runs"
+DEFAULT_GOLDEN = rag_lib.GOLDEN_DIR / "golden_set_all_vi.json"
 
 
 # --- Memory ------------------------------------------------------------------------
@@ -150,8 +156,6 @@ def build_store(chunks, embeddings, model_name: str, fresh: bool):
     """
     if not fresh:
         try:
-            import vector_db
-
             # get_or_build_store falls back to Qdrant local mode (qdrant_local/) by itself
             # when the server cannot store a new collection.
             store = vector_db.get_or_build_store(chunks, embeddings, model_name, label="eval_cli")
@@ -236,8 +240,6 @@ def run(args) -> dict:
     bm25 = rag_lib.BM25Index(chunks, tokenizer) if args.hybrid_backend == "python" else None
     hybrid_store = None
     if args.hybrid_backend == "qdrant":
-        import vector_db
-
         hybrid_store = vector_db.get_or_build_hybrid_store(chunks, embeddings, args.embedding, args.tokenizer,
                                                            args.sparse_values, label="eval_cli")
         if hybrid_store.info.get("fallback"):
@@ -971,7 +973,7 @@ def main(argv=None) -> int:
         print_agentic(result)
     if args.sweep:
         sweep(result, args.k)
-    print(f"\nSaved: {path.relative_to(Path(__file__).parent)}")
+    print(f"\nSaved: {path.relative_to(ROOT)}")
     if args.compare:
         before_path = previous_run(args.compare, exclude=path)
         if before_path is None:

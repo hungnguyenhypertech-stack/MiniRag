@@ -1,5 +1,6 @@
 """
-rag_lib.py: kept so old imports keep working. The code now lives in the minirag/ package:
+minirag/lib.py: one import for everything the old rag_lib.py offered (the lessons and eval_cli use it).
+The code itself lives in these modules:
 
     Section 0  minirag/common.py               settings, loading documents, models
     Section 2  minirag/chunking.py             chunking strategies, parent-child (F), neighbours
@@ -8,11 +9,12 @@ rag_lib.py: kept so old imports keep working. The code now lives in the minirag/
     Section 5  minirag/generation.py           grounded answers with citations (Anthropic SDK)
     Section 6  minirag/evaluation/metrics.py   hit rate, MRR, recall@k, nDCG
 
-New code should import from minirag directly.
+learn/rag_lib.py re-exports this module, so `import rag_lib` keeps working in the lessons.
 """
 
 from minirag import basics as step01  # noqa: F401  (01_minimal_rag.py, shared copy)
 from minirag.common import (  # noqa: F401
+    GOLDEN_DIR,
     CHARS_PER_TOKEN,
     CLAUDE_EFFORT,
     CLAUDE_MODEL,

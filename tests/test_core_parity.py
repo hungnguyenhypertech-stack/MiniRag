@@ -25,7 +25,7 @@ def _functions(path: Path) -> dict[str, str]:
 
 
 def test_lesson01_and_basics_define_the_same_functions():
-    lesson = _functions(ROOT / "01_minimal_rag.py")
+    lesson = _functions(ROOT / "learn" / "01_minimal_rag.py")
     shared = _functions(ROOT / "minirag" / "basics.py")
     assert lesson.keys() == shared.keys()
     different = [name for name in lesson if lesson[name] != shared[name]]

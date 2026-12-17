@@ -28,14 +28,14 @@ Về môi trường: Qdrant server trong Docker (bản 1.20.3) không tạo đư
 ### Lệnh chạy
 
 ```bash
-python eval_cli.py --retrieval-only --reranker none --search bm25                     # chỉ từ khoá, Python
-python eval_cli.py --retrieval-only --reranker none --search bm25 --hybrid-backend qdrant --sparse-values count
-python eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant          # hybrid, không rerank
-python eval_cli.py --retrieval-only --hybrid-backend qdrant                          # hybrid + rerank
-python eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant --rrf-weights 0.7,0.3
-python eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant --tokenizer pyvi
-python eval_cli.py --retrieval-only --strategy F --hybrid-backend qdrant
-python eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant --chapter "chapter 05 - probability"
+python eval/eval_cli.py --retrieval-only --reranker none --search bm25                     # chỉ từ khoá, Python
+python eval/eval_cli.py --retrieval-only --reranker none --search bm25 --hybrid-backend qdrant --sparse-values count
+python eval/eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant          # hybrid, không rerank
+python eval/eval_cli.py --retrieval-only --hybrid-backend qdrant                          # hybrid + rerank
+python eval/eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant --rrf-weights 0.7,0.3
+python eval/eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant --tokenizer pyvi
+python eval/eval_cli.py --retrieval-only --strategy F --hybrid-backend qdrant
+python eval/eval_cli.py --retrieval-only --reranker none --hybrid-backend qdrant --chapter "chapter 05 - probability"
 ```
 
 Mọi lần chạy dùng mặc định của cấp 3 và 4: embedding `Qwen/Qwen3-Embedding-0.6B`, strategy C 800/100, 20 ứng viên, RRF k = 60, reranker `BAAI/bge-reranker-v2-m3` (khi bật), k = 4, ngưỡng 0,1 và sàn 0,03. Kết quả nằm trong `eval_runs/cli_*_l5-*.json`. Theo plan, mình đo cả khi tắt reranker, vì reranker chấm lại toàn bộ 20 ứng viên và che mất phần lớn khác biệt của bước gộp. Ngưỡng nhiễu vẫn là khoảng 2 câu, tức 0,04 recall@5 trên 48 câu được chấm.

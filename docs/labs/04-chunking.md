@@ -39,13 +39,13 @@ Mình thêm điều kiện "cùng mục" sau khi đọc thử kết quả. Heuri
 ### Lệnh chạy
 
 ```bash
-python eval_cli.py --retrieval-only                                   # C 800/100, mặc định
-python eval_cli.py --retrieval-only --strategy F                      # F, chunk con có header
-python eval_cli.py --retrieval-only --strategy F --no-header          # F, chunk con không header
-python eval_cli.py --retrieval-only --size 1536 --overlap 100         # đối chứng: C chunk lớn
-python eval_cli.py --retrieval-only --k 6                             # đối chứng: C, k = 6
-python eval_cli.py --retrieval-only --mmr 0.7 --neighbours            # MMR và chunk lân cận
-python eval_cli.py --strategy F --category summary,reasoning,multi_hop  # chế độ đầy đủ trên một phần golden set
+python eval/eval_cli.py --retrieval-only                                   # C 800/100, mặc định
+python eval/eval_cli.py --retrieval-only --strategy F                      # F, chunk con có header
+python eval/eval_cli.py --retrieval-only --strategy F --no-header          # F, chunk con không header
+python eval/eval_cli.py --retrieval-only --size 1536 --overlap 100         # đối chứng: C chunk lớn
+python eval/eval_cli.py --retrieval-only --k 6                             # đối chứng: C, k = 6
+python eval/eval_cli.py --retrieval-only --mmr 0.7 --neighbours            # MMR và chunk lân cận
+python eval/eval_cli.py --strategy F --category summary,reasoning,multi_hop  # chế độ đầy đủ trên một phần golden set
 ```
 
 Như các lab trước, retrieval-only là tất định. Mình chạy lại C và F hai lần (hai đợt khác nhau trong ngày) và được kết quả giống nhau đến từng điểm. Ngưỡng nhiễu vẫn là khoảng 2 câu (0,04 recall@5), kèm đếm thắng thua theo từng câu.
@@ -113,9 +113,9 @@ Chỉ số retrieval không đổi, đúng như dự đoán: mọi evidence đã
 Chế độ đầy đủ sinh câu trả lời bằng gemma4 (Ollama) rồi chấm bằng judge của trang 06, cũng chạy bằng gemma4. Mỗi câu mất khoảng 60 s, nên mình chỉ chạy 22 câu thuộc ba nhóm mà ngữ cảnh rộng có thể giúp nhiều nhất: `summary` (8), `reasoning` (8) và `multi_hop` (6). Golden set không có chỉ số "correctness" riêng. Gần nhất với nó là relevance của judge: judge so câu trả lời với đáp án mẫu và cho 0, 0,5 hoặc 1.
 
 ```bash
-python eval_cli.py --category summary,reasoning,multi_hop
-python eval_cli.py --category summary,reasoning,multi_hop --strategy F
-python eval_cli.py --category summary,reasoning,multi_hop --neighbours
+python eval/eval_cli.py --category summary,reasoning,multi_hop
+python eval/eval_cli.py --category summary,reasoning,multi_hop --strategy F
+python eval/eval_cli.py --category summary,reasoning,multi_hop --neighbours
 ```
 
 | Cấu hình | hit@4 | Faithfulness | Relevance | Từ chối nhầm | Trích dẫn hợp lệ | Ký tự trong top 4 | Sinh câu trả lời (s/câu) |

@@ -4,7 +4,7 @@
 # "env" means: use the value from .env (EMBEDDING_MODEL, RERANKER_MODEL, OLLAMA_MODEL, ...).
 
 [profiles.default]
-label = "Mặc định (cấp 3 đến 6)"
+label = "Mặc định"
 embedding = "env"                 # Qwen/Qwen3-Embedding-0.6B unless .env says otherwise
 reranker = "env"                  # BAAI/bge-reranker-v2-m3 unless .env says otherwise
 strategy = "C"                    # heading-aware chunks
@@ -25,13 +25,13 @@ max_queries = 2
 threshold = 0.4                   # citation check threshold, as on page 07
 
 [profiles.fast]
-label = "Nhẹ (e5-small + mMARCO, cho máy ít RAM)"
+label = "Nhẹ (cho máy ít RAM)"
 embedding = "intfloat/multilingual-e5-small"
 reranker = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
 max_retries = 1
 
 [profiles.expanded]
-label = "Có HyDE, step-back và decomposition"
+label = "Tìm mở rộng (HyDE, step-back, tách câu hỏi)"
 hyde = true
 step_back = true
 decompose = true

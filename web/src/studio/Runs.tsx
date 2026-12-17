@@ -22,7 +22,7 @@ const KEYS = [
   { label: "Thời gian", get: (r: RunRow) => r.total_ms ?? 0, num: true },
   { label: "Gọi LLM", get: (r: RunRow) => r.llm_calls ?? 0, num: true },
 ];
-const SOURCE: Record<string, string> = { studio: "Studio", learn: "Bài 07", eval_cli: "eval_cli", test: "test" };
+const SOURCE: Record<string, string> = { studio: "Studio", learn: "Streamlit", eval_cli: "eval_cli", test: "test" };
 const PAIRS = [["#96F2D7", "#4DABF7"], ["#A5D8FF", "#B197FC"], ["#FFC078", "#F783AC"], ["#FFA8A8", "#FFD43B"]];
 const colour = (r: RunRow) => (r.status !== "ok" ? PAIRS[3] : r.route === "direct" ? PAIRS[1] : r.refused ? PAIRS[2] : PAIRS[0]);
 const when = (iso: string) => new Date(iso).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
@@ -99,7 +99,7 @@ export function Runs() {
             );
           })}
         </ul>
-        {!runs.length ? <p className="muted runs-empty">Chưa có run nào. Hỏi một câu ở màn Hỏi đáp, hoặc bấm Hỏi agent ở bài 07.</p> : null}
+        {!runs.length ? <p className="muted runs-empty">Chưa có run nào. Hỏi một câu ở màn Hỏi đáp để có run đầu tiên.</p> : null}
       </div>
     </div>
   );

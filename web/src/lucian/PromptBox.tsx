@@ -81,8 +81,8 @@ export function PromptBox({ examples, chips, busy, variant, onSend, meta }: {
       <div className="u233-g">
         {variant === "hero" ? (
           <>
-            <h3 className="u233-h">Bạn muốn hỏi gì trong bài học?</h3>
-            <div className="u233-s">Agent tìm trong các bài toán và machine learning, rồi trả lời kèm nguồn đánh số</div>
+            <h3 className="u233-h">Bạn muốn hỏi gì trong tài liệu?</h3>
+            <div className="u233-s">Agent tìm trong tài liệu toán và machine learning, rồi trả lời kèm nguồn đánh số</div>
           </>
         ) : null}
         <div className="u233-bx"><div className="u233-in">

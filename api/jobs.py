@@ -39,7 +39,7 @@ def start(kind: str, args: list[str], label: str) -> dict:
 
 
 def _run(job: dict) -> None:
-    cmd = [sys.executable, "-u", str(PROJECT_DIR / "eval_cli.py"), *job["args"]]
+    cmd = [sys.executable, "-u", str(PROJECT_DIR / "eval" / "eval_cli.py"), *job["args"]]
     process = subprocess.Popen(cmd, cwd=PROJECT_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                bufsize=1)
     job["pid"] = process.pid

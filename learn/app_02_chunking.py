@@ -145,7 +145,7 @@ NONE = "(không chấm điểm)"
 # Bộ câu hỏi được soạn riêng để làm lộ ra điểm mạnh, điểm yếu của từng chiến lược.
 # Mỗi câu có thêm "category" (thuộc nhóm thử nghiệm nào) và "why" (vì sao câu này
 # phân biệt được các chiến lược). Mở file JSON ra đọc là hiểu từng câu nhắm vào đâu.
-CHUNKING_SET_PATH = Path(__file__).parent / "golden_set_chunking_vi.json"
+CHUNKING_SET_PATH = rag_lib.GOLDEN_DIR / "golden_set_chunking_vi.json"
 CHUNKING_SET = "Câu hỏi phân biệt chiến lược chunking (golden_set_chunking_vi.json)"
 GENERAL_SET = "Câu hỏi chung về bài học (golden_set_vi.json)"
 

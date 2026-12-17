@@ -17,11 +17,11 @@ from pydantic import BaseModel, Field
 from api import jobs
 from api.serialize import row
 from minirag import runstore
-from minirag.common import PROJECT_DIR, load_golden_set
+from minirag.common import GOLDEN_DIR, load_golden_set
 
 router = APIRouter(tags=["evaluation"])
 
-GOLDEN = PROJECT_DIR / "golden_set_all_vi.json"
+GOLDEN = GOLDEN_DIR / "golden_set_all_vi.json"
 HEADLINE = ["raw.recall@5", "recall@5", "mrr", "ndcg@10", "hit@k", "refused.not_in_docs", "refused.answerable", "faithfulness",
             "relevance", "coverage", "selective_accuracy", "correct_rate", "llm_calls", "graph_s", "total_s"]
 # Metrics where a smaller number is better (for the colour of a delta).

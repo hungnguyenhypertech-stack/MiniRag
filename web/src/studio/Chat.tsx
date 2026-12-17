@@ -95,7 +95,7 @@ export function Chat() {
         <div className="chat-hero">
           <PromptBox variant="hero" examples={examples} chips={CHIPS} busy={busy} onSend={ask} meta={meta} />
           {historyPanel}
-          <p className="chat-note muted">Mỗi câu hỏi đi qua graph LangGraph của cấp 6: Router, viết lại câu hỏi, tìm hybrid và rerank, Grader, viết câu trả lời, rồi kiểm tra bám nguồn. Từ câu thứ hai, câu hỏi tiếp theo được viết lại thành câu đứng độc lập dựa trên lịch sử chat (cấp 7), nên bạn hỏi kiểu "còn nó thì sao?" được. Mọi bước được ghi vào nhật ký chạy.</p>
+          <p className="chat-note muted">Mỗi câu hỏi đi qua các bước của agent: Router, viết lại câu hỏi, tìm hybrid và rerank, Grader, viết câu trả lời, rồi kiểm tra câu trả lời có bám nguồn không. Từ câu thứ hai, agent viết lại câu hỏi tiếp theo thành câu đứng độc lập dựa trên lịch sử chat, nên bạn hỏi kiểu "còn nó thì sao?" được. Mọi bước được ghi vào nhật ký chạy.</p>
         </div>
       ) : (
         <>

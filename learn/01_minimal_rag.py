@@ -25,7 +25,7 @@ from langchain_ollama import ChatOllama
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Read .env from this folder, even if you start Python from somewhere else.
-load_dotenv(Path(__file__).parent / ".env")
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 # Which LLM writes the answer. Set these in .env (see .env.example):
 #   LLM_PROVIDER=ollama     -> a model running locally in Ollama (free, no key)
@@ -48,7 +48,7 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "Qwen/Qwen3-Embedding-0.6B")
 # Its built-in default is small (2048 or 4096 depending on the version), so we set it.
 ANSWER_NUM_CTX = int(os.getenv("ANSWER_NUM_CTX", "8192"))
 
-DATA_DIR = Path(__file__).parent / "data"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 # Folders in data/ whose name starts with "_" hold test files, for example
 # data/_test/injection.html (a lesson with a hidden prompt-injection line).

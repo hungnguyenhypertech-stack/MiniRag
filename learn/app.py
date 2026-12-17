@@ -9,6 +9,10 @@ Mỗi lần bạn bấm gì đó, Streamlit chạy lại cả file này từ tr�
 Vì vậy các phần chậm (tải embedding model, build index) được bọc trong
 @st.cache_resource: chúng chỉ chạy một lần, những lần sau dùng lại kết quả cũ.
 
+Chạy từ thư mục gốc của project:
+
+    ./start_learn.sh            (hoặc: cd learn && streamlit run app.py)
+
 Các trang (chọn ở thanh bên):
   01 RAG tối giản   -> file này
   02 Chunking       -> app_02_chunking.py
@@ -26,6 +30,7 @@ Các trang bonus (học thêm, nằm ngoài lộ trình 01–07):
 
 import time
 
+import _root  # noqa: F401  (puts the project folder on sys.path, for minirag/)
 import streamlit as st
 
 import rag_lib
@@ -227,33 +232,102 @@ def page_01_minimal_rag():
     st.caption(f"Tổng thời gian cho câu hỏi này: {time.perf_counter() - total_start:.2f} s")
 
 
-# --- Menu thanh bên -------------------------------------------------------------
-# Để thêm một bước sau này: viết hàm page_0X_... rồi thêm nó vào dict này.
-PAGES = {
-    "01 RAG tối giản": page_01_minimal_rag,
-    "02 Chunking": page_02_chunking,
-    "03 Hybrid search": page_03_hybrid,
-    "04 Reranking": page_04_reranking,
-    "05 Citations": page_05_citations,
-    "06 Evaluation": page_06_evaluation,
-    "07 Agentic RAG": page_07_agentic,
-    "08 ⭐ Bonus: Logging và trace": page_08_logging,
-    "09 ⭐ Bonus: Nhiều loại dữ liệu": page_09_data_types,
-    "10 ⭐ Bonus: Thách thức RAG": page_10_challenges,
-}
+# --- Điều hướng --------------------------------------------------------------
+# Menu bên trái chia ba nhóm: trang chủ, lộ trình chính (01 đến 07) và bonus (08 đến 10).
+# Mỗi bài có đường dẫn riêng (ví dụ /hybrid-search), nút bài trước/bài sau ở cuối trang,
+# và bảng thuật ngữ được vẽ SAU khi trang chạy xong: nhiều trang dừng sớm bằng "return"
+# khi chưa bấm nút, nhưng bảng vẫn phải hiện.
+LESSONS = [
+    # (mã, tên, mô tả một dòng, hàm vẽ trang, icon, đường dẫn)
+    ("01", "RAG tối giản", "Cả pipeline trong một file: nạp, chia chunk, embed, lưu, tìm, trả lời.",
+     page_01_minimal_rag, ":material/looks_one:", "rag-toi-gian"),
+    ("02", "Chunking", "So các cách chia chunk trên golden set, kể cả contextual và parent-child.",
+     page_02_chunking, ":material/view_agenda:", "chunking"),
+    ("03", "Hybrid search", "BM25 và vector search gộp bằng RRF, rồi làm việc đó ngay trong Qdrant.",
+     page_03_hybrid, ":material/join_inner:", "hybrid-search"),
+    ("04", "Reranking", "Tìm hai tầng: lấy ứng viên rộng rồi chấm lại bằng cross-encoder.",
+     page_04_reranking, ":material/sort:", "reranking"),
+    ("05", "Citations", "Câu trả lời có nguồn đánh số, và code kiểm tra từng trích dẫn.",
+     page_05_citations, ":material/format_quote:", "citations"),
+    ("06", "Evaluation", "Đo retrieval, dùng LLM làm judge, lưu và so các lần chạy.",
+     page_06_evaluation, ":material/analytics:", "evaluation"),
+    ("07", "Agentic RAG", "Graph LangGraph tự định tuyến, tìm, chấm nguồn và viết lại câu hỏi.",
+     page_07_agentic, ":material/hub:", "agentic-rag"),
+    ("08", "Logging và trace", "Ghi từng bước của pipeline để tìm bước làm mất bằng chứng.",
+     page_08_logging, ":material/receipt_long:", "logging"),
+    ("09", "Nhiều loại dữ liệu", "Nhận diện và đọc PDF, Word, Excel, ảnh, âm thanh, file zip.",
+     page_09_data_types, ":material/folder_zip:", "data-types"),
+    ("10", "Thách thức khi làm RAG", "Các điểm hay hỏng, cách chẩn đoán theo triệu chứng, checklist production.",
+     page_10_challenges, ":material/warning:", "challenges"),
+]
 
-st.set_page_config(page_title="Học RAG", layout="wide")
-# Khu Learn của app mới (web/) nhúng từng bài vào trang của nó bằng ?lesson=03&embed=true.
-# Khi có ?lesson=..., trang đó tự có danh sách bài nên ở đây không vẽ menu chọn bài nữa.
-_by_code = {name[:2]: name for name in PAGES}
-_lesson = st.query_params.get("lesson")
-if _lesson in _by_code:
-    choice = _by_code[_lesson]
-else:
-    choice = st.sidebar.radio("Bước học", list(PAGES.keys()))
-# Bảng thuật ngữ được vẽ SAU khi trang chạy xong, ở đây chứ không ở trong từng trang:
-# nhiều trang dừng sớm bằng "return" khi chưa bấm nút, nhưng bảng vẫn phải hiện.
-try:
-    PAGES[choice]()
-finally:
-    show_glossary(choice[:2])  # "03 Hybrid search" -> "03"
+STYLE = """
+<style>
+/* Học RAG: a few touches on top of the Streamlit theme in .streamlit/config.toml. */
+.block-container {max-width: 1180px; padding-top: 2.2rem;}
+h1 {letter-spacing: -0.03em; font-weight: 850 !important;}
+h2, h3 {letter-spacing: -0.02em;}
+[data-testid="stSidebarNav"] a {border-radius: 10px;}
+[data-testid="stExpander"] details {border-radius: 14px;}
+.lr-hero {padding: 28px 30px; border-radius: 24px; margin-bottom: 18px;
+  background: radial-gradient(90% 120% at 0% 0%, rgba(106,87,242,.16), transparent 60%),
+              radial-gradient(70% 120% at 100% 0%, rgba(31,184,154,.14), transparent 60%);
+  border: 1px solid rgba(128,128,128,.18);}
+.lr-hero h1 {margin: 0 0 6px 0; font-size: 2.3rem;}
+.lr-hero p {margin: 0; opacity: .78; font-size: 1.02rem; line-height: 1.6;}
+.lr-num {display: inline-block; font-weight: 900; font-size: 1.7rem; letter-spacing: -0.04em;
+  background: linear-gradient(120deg,#7B61FF,#3D8BFF 55%,#1FB89A); -webkit-background-clip: text;
+  background-clip: text; color: transparent;}
+.lr-step {font-size: .8rem; font-weight: 700; opacity: .6; text-transform: uppercase; letter-spacing: .06em;}
+</style>
+"""
+
+
+def home():
+    st.markdown(
+        '<div class="lr-hero"><h1>Học RAG từng bước</h1><p>Mười bài, mỗi bài thêm một kỹ thuật vào pipeline: '
+        "chunking, hybrid search, reranking, trích dẫn, đánh giá rồi tới agent. Bài nào cũng chạy thật trên "
+        "các bài học toán và machine learning trong <code>data/</code>, và dùng chung lõi <code>minirag/</code> "
+        "với app MiniRag.</p></div>", unsafe_allow_html=True)
+    for group, codes in (("Lộ trình chính", [l for l in LESSONS if l[0] <= "07"]),
+                         ("Bonus", [l for l in LESSONS if l[0] > "07"])):
+        st.subheader(group)
+        cols = st.columns(3)
+        for n, (code, title, text, _, icon, _) in enumerate(codes):
+            with cols[n % 3].container(border=True):
+                st.markdown(f'<span class="lr-num">{code}</span>', unsafe_allow_html=True)
+                st.markdown(f"**{title}**")
+                st.caption(text)
+                st.page_link(PAGES[code], label="Mở bài", icon=":material/arrow_forward:")
+
+
+def lesson(code: str, draw):
+    """Vẽ một bài, rồi nút bài trước/bài sau và bảng thuật ngữ."""
+    def run():
+        index = [l[0] for l in LESSONS].index(code)
+        st.markdown(f'<div class="lr-step">Bài {index + 1} / {len(LESSONS)}</div>', unsafe_allow_html=True)
+        try:
+            draw()
+        finally:
+            st.divider()
+            left, _, right = st.columns([1, 2, 1])
+            if index > 0:
+                prev = LESSONS[index - 1]
+                left.page_link(PAGES[prev[0]], label=f"Bài {prev[0]}. {prev[1]}", icon=":material/arrow_back:")
+            if index + 1 < len(LESSONS):
+                nxt = LESSONS[index + 1]
+                right.page_link(PAGES[nxt[0]], label=f"Bài {nxt[0]}. {nxt[1]}", icon=":material/arrow_forward:")
+            show_glossary(code)
+    return run
+
+
+st.set_page_config(page_title="Học RAG", page_icon=":material/school:", layout="wide")
+st.markdown(STYLE, unsafe_allow_html=True)
+PAGES = {code: st.Page(lesson(code, draw), title=f"{code} · {title}", icon=icon, url_path=slug)
+         for code, title, _, draw, icon, slug in LESSONS}
+navigation = st.navigation({
+    "": [st.Page(home, title="Trang chủ", icon=":material/home:", url_path="home", default=True)],
+    "Lộ trình chính": [PAGES[c] for c in ("01", "02", "03", "04", "05", "06", "07")],
+    "Bonus": [PAGES[c] for c in ("08", "09", "10")],
+})
+navigation.run()

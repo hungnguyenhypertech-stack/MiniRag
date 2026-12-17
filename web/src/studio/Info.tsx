@@ -1,4 +1,4 @@
-// Studio > Agent, Tài liệu, Tình trạng: what the graph's nodes do and cost, the lessons in data/,
+// Studio > Agent, Tài liệu, Tình trạng: what the graph's nodes do and cost, the documents in data/,
 // and whether Ollama, Qdrant and the run store are ready.
 import { useEffect, useState } from "react";
 import { getJSON, postJSON } from "../lib/api";
@@ -7,7 +7,7 @@ import { toast } from "../lucian/Toasts";
 import { ms, nodeLabel, pct } from "./nodes";
 import "./info.css";
 
-type Agent = { node: string; name: string; llm: boolean; lesson: string; optional?: string; description: string; prompt_hash: string;
+type Agent = { node: string; name: string; llm: boolean; optional?: string; description: string; prompt_hash: string;
   prompt_texts: Record<string, string>; stats: { runs: number; p50_ms: number | null; p95_ms: number | null; llm_calls: number; tokens_in_avg: number | null; tokens_out_avg: number | null; json_fail_rate: number | null } };
 
 export function Agents() {
@@ -16,7 +16,7 @@ export function Agents() {
   if (!data) return <div className="page muted">Đang tải...</div>;
   return (
     <div className="page info">
-      <p className="muted info-sub">Graph LangGraph của cấp 6 được giữ nguyên. Mỗi node dưới đây là một bước của agent, kèm prompt đang dùng và số liệu 30 ngày từ nhật ký chạy. Hash của prompt đổi khi prompt đổi, nên số liệu trước và sau một lần sửa prompt tách được.</p>
+      <p className="muted info-sub">Agent là một graph LangGraph. Mỗi node dưới đây là một bước của graph, kèm prompt đang dùng và số liệu 30 ngày từ nhật ký chạy. Hash của prompt đổi khi prompt đổi, nên số liệu trước và sau một lần sửa prompt tách được.</p>
       <div className="info-grid">
         {data.agents.map((a) => (
           <article key={a.node} className="card info-card">
@@ -31,7 +31,6 @@ export function Agents() {
             {Object.entries(a.prompt_texts).map(([name, text]) => (
               <details key={name}><summary>{name} <span className="mono muted">#{a.prompt_hash}</span></summary><pre>{text}</pre></details>
             ))}
-            <small className="muted">Học thêm: bài {a.lesson}</small>
           </article>
         ))}
       </div>
@@ -56,7 +55,7 @@ export function Knowledge() {
   const chapters = [...new Set(docs.documents.map((d) => d.chapter))];
   return (
     <div className="page info">
-      <Stats items={[{ value: String(docs.documents.length), label: "tài liệu" }, { value: String(docs.total_chunks), label: `chunk (chiến lược ${docs.strategy})` }, { value: String(chapters.length), label: "chương" }]} />
+      <Stats items={[{ value: String(docs.documents.length), label: "tài liệu" }, { value: String(docs.total_chunks), label: "chunk" }, { value: String(chapters.length), label: "chương" }]} />
       <div className="kb">
         <div className="card kb-list">
           {chapters.map((c) => (

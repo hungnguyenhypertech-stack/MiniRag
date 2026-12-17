@@ -15,24 +15,37 @@ from minirag.agents import graph as g
 
 router = APIRouter(tags=["agents"])
 
-# Display name, whether the node calls the LLM, its prompts, and the lesson that explains it.
+# Display name, whether the node calls the LLM, its prompts, and what it does in the app's words
+# (NODE_INFO in the graph is written for the lessons, so the Studio uses its own description).
 AGENTS = [
-    {"node": "route", "name": "Router", "llm": True, "prompts": ["ROUTE_PROMPT"], "lesson": "07"},
-    {"node": "answer_direct", "name": "Trả lời thẳng", "llm": True, "prompts": ["DIRECT_PROMPT"], "lesson": "07"},
-    {"node": "hyde", "name": "HyDE", "llm": True, "prompts": ["HYDE_PROMPT"], "lesson": "07", "optional": "hyde"},
-    {"node": "step_back", "name": "Step-back", "llm": True, "prompts": ["STEP_BACK_PROMPT"], "lesson": "07",
+    {"node": "route", "name": "Router", "llm": True, "prompts": ["ROUTE_PROMPT"]},
+    {"node": "answer_direct", "name": "Trả lời thẳng", "llm": True, "prompts": ["DIRECT_PROMPT"]},
+    {"node": "hyde", "name": "HyDE", "llm": True, "prompts": ["HYDE_PROMPT"], "optional": "hyde"},
+    {"node": "step_back", "name": "Step-back", "llm": True, "prompts": ["STEP_BACK_PROMPT"],
      "optional": "step_back"},
-    {"node": "decompose", "name": "Decomposition", "llm": True, "prompts": ["DECOMPOSE_PROMPT"], "lesson": "07",
+    {"node": "decompose", "name": "Decomposition", "llm": True, "prompts": ["DECOMPOSE_PROMPT"],
      "optional": "decompose"},
     {"node": "rewrite_query", "name": "Viết lại câu hỏi", "llm": True,
-     "prompts": ["REWRITE_PROMPT", "REWRITE_FEEDBACK", "REWRITE_FEEDBACK_MISSING"], "lesson": "07"},
-    {"node": "retrieve", "name": "Retriever", "llm": False, "prompts": [], "lesson": "03"},
-    {"node": "grade_documents", "name": "Grader", "llm": True, "prompts": ["GRADE_PROMPT", "GRADE_PROMPT_RELEVANCE"],
-     "lesson": "07"},
-    {"node": "generate", "name": "Answerer", "llm": True, "prompts": ["CITATION_PROMPT", "GENERATE_FEEDBACK"],
-     "lesson": "05"},
-    {"node": "check_grounding", "name": "Verifier", "llm": True, "prompts": ["GROUNDING_PROMPT"], "lesson": "07"},
+     "prompts": ["REWRITE_PROMPT", "REWRITE_FEEDBACK", "REWRITE_FEEDBACK_MISSING"]},
+    {"node": "retrieve", "name": "Retriever", "llm": False, "prompts": []},
+    {"node": "grade_documents", "name": "Grader", "llm": True, "prompts": ["GRADE_PROMPT", "GRADE_PROMPT_RELEVANCE"]},
+    {"node": "generate", "name": "Answerer", "llm": True, "prompts": ["CITATION_PROMPT", "GENERATE_FEEDBACK"]},
+    {"node": "check_grounding", "name": "Verifier", "llm": True, "prompts": ["GROUNDING_PROMPT"]},
 ]
+
+
+DESCRIPTIONS = {
+    'route': 'LLM quyết định câu hỏi cần tìm trong tài liệu hay trả lời thẳng.',
+    'answer_direct': 'Trả lời thẳng các câu chào hỏi hoặc hỏi về trợ lý, không tìm tài liệu.',
+    'hyde': 'LLM viết một đoạn văn giả định giống câu trả lời, rồi dùng đoạn đó để tìm.',
+    'step_back': 'LLM viết một câu hỏi tổng quát hơn để tìm được bối cảnh rộng hơn.',
+    'decompose': 'LLM tách câu hỏi nhiều phần thành các câu hỏi con để tìm riêng.',
+    'rewrite_query': 'Viết câu hỏi thành 1 đến 2 truy vấn tìm kiếm, kèm phản hồi của Grader khi tìm lại.',
+    'retrieve': 'Tìm hybrid (vector và BM25 gộp bằng RRF), rồi rerank bằng cross-encoder.',
+    'grade_documents': 'LLM chấm từng nguồn và xét các nguồn giữ lại đã đủ để trả lời trọn vẹn chưa.',
+    'generate': 'Viết câu trả lời, mỗi ý kèm số nguồn [n].',
+    'check_grounding': 'Kiểm tra từng ý của câu trả lời có nguồn đỡ không; không đạt thì viết lại.',
+}
 
 
 def prompt_text(name: str) -> str:
@@ -57,7 +70,7 @@ def agents(days: int = Query(7, ge=1, le=365)):
         ms = sorted(s["duration_ms"] or 0 for s in spans if s["node"] == a["node"])
         mine = [c for c in calls if c["node"] == a["node"]]
         parsed = [c for c in mine if c["parse_ok"] is not None]
-        out.append({**a, "description": g.NODE_INFO.get(a["node"], ""), "prompt_hash": prompt_hash(a["prompts"]),
+        out.append({**a, "description": DESCRIPTIONS.get(a["node"], g.NODE_INFO.get(a["node"], "")), "prompt_hash": prompt_hash(a["prompts"]),
                     "prompt_texts": {n: prompt_text(n) for n in a["prompts"]},
                     "stats": {"runs": len(ms), "p50_ms": ms[len(ms) // 2] if ms else None,
                               "p95_ms": ms[int(len(ms) * 0.95)] if ms else None,

@@ -6,6 +6,7 @@ vector_db.py: kept so old imports keep working. The code now lives in minirag/st
 """
 import sys
 
+import _root  # noqa: F401  (puts the project folder on sys.path)
 from minirag import store
 
 sys.modules[__name__] = store

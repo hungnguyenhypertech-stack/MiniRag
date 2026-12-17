@@ -17,8 +17,8 @@ Ngày đo: 16/12/2026. Lab này làm cấp 3 của [UPGRADE_PLAN_vi.md](../UPGRA
 - Lệnh chạy cho một ô trong bảng:
 
   ```bash
-  python eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --search vector --reranker none
-  python eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --reranker BAAI/bge-reranker-v2-m3 --sweep
+  python eval/eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --search vector --reranker none
+  python eval/eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --reranker BAAI/bge-reranker-v2-m3 --sweep
   ```
 
 - Tiền tố của từng model được thêm trong `01_minimal_rag.embedding_prefixes()`. Họ e5 dùng `query:` và `passage:`. Qwen3 chỉ thêm instruction cho câu hỏi: "Given a question about math or machine-learning lessons, retrieve the lesson passages that answer it". bge-m3 và AITeamVN không cần tiền tố.

@@ -128,7 +128,7 @@ export function Eval() {
           <span className="grow" />
           <button className="btn" type="button" disabled={job?.status === "running"} onClick={() => start("retrieval")}>Chạy eval retrieval</button>
           <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("multiturn")}>Chạy eval nhiều lượt</button>
-          <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("agentic")}>Chạy eval agent (bộ l6)</button>
+          <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("agentic")}>Chạy eval agent (câu mẫu)</button>
         </div>
         {job ? (
           <div className="card eval-job">

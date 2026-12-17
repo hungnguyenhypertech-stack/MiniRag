@@ -1,13 +1,18 @@
-# MiniRag: learn RAG step by step
+# MiniRag: an agentic RAG app, and a course that builds it step by step
 
-A hands-on course that builds a Retrieval-Augmented Generation (RAG) pipeline one best practice at a time: chunking, hybrid search, reranking, citations, evaluation and an agentic RAG graph. Each step is a page in a **Streamlit web app** (the UI is in Vietnamese) and also a short Python script you can run in the terminal.
+The project has two separate apps on one shared core (`minirag/`):
+
+- **MiniRag** (`./start_app.sh`): the app to use. A FastAPI backend and a React web app: chat with a LangGraph agent that cites its sources, follow-up questions, a log of every run (each step, each LLM call, tokens, timings) and an evaluation dashboard.
+- **Học RAG** (`./start_learn.sh`): the course. A Streamlit app with ten lessons that add one best practice at a time: chunking, hybrid search, reranking, citations, evaluation, the agent, logging, data types and common failures. Each lesson also has a short Python script you can run in the terminal.
+
+Both run the same pipeline code, so what a lesson teaches is exactly what the app runs. The UI text is in Vietnamese.
 
 - **Knowledge base:** Vietnamese math lessons in `data/cognition-compendium/` (matrices, calculus, statistics, probability), saved as HTML.
 - **LLM:** a local model through **Ollama** (free, the default) or **Claude** through the Anthropic API.
 - **Embeddings and reranking:** free local models from Hugging Face, downloaded on first use.
 - **Vector database:** **Qdrant**, either in Docker or in local file mode when no server is running.
 
-If Python is new to you, read [PYTHON_PRIMER.md](PYTHON_PRIMER.md) first.
+If Python is new to you, read [learn/PYTHON_PRIMER.md](learn/PYTHON_PRIMER.md) first.
 
 ---
 
@@ -95,15 +100,34 @@ After the first time, start it with `docker start qdrant`. The dashboard is at h
 
 ## 3. Run
 
-### The web app (main way to use the course)
+Both apps start from the project folder. **Node.js 20 or newer** is needed for the MiniRag web app (`npm`); the start script installs its packages the first time.
+
+### MiniRag, the app
 
 ```bash
-streamlit run app.py
+./start_app.sh
 ```
 
-Open http://localhost:8501 and pick a step in the sidebar.
+Open http://localhost:5173. The script starts the API on port 8000 (interactive docs at http://localhost:8000/docs) and the web app on port 5173; Ctrl+C stops both. Screens:
 
-| Page | File | What it teaches | Calls the LLM? |
+| Screen | What it shows |
+|---|---|
+| Hỏi đáp | Chat with the agent: its steps light up as it works, the answer streams in, every sentence links to its numbered source. Follow-up questions ("còn nó thì sao?") are rewritten with the chat history before the search. Past conversations under "Lịch sử chat". |
+| Nhật ký chạy | Every run with its steps on a timeline, each LLM call with prompt, response and tokens, and the chunks each search returned. |
+| Đánh giá | Live numbers of real runs (time, grounding, refusals, tokens, per step), golden-set evaluation runs, and a comparison of two runs per tag with the noise band. Evaluations can be started from here. |
+| Agent, Tài liệu, Tình trạng | The agent's steps and prompts, the documents and their chunks, and a check of Ollama, Qdrant and the run log. |
+
+Runs are logged in `var/minirag.db` (SQLite). Pipeline settings are named profiles in `config/profiles.toml`.
+
+### Học RAG, the lessons
+
+```bash
+./start_learn.sh
+```
+
+Open http://localhost:8501. The menu has the ten lessons in two groups (main path 01 to 07, bonus 08 to 10); every lesson ends with links to the previous and next one and a glossary.
+
+| Lesson | File in `learn/` | What it teaches | Calls the LLM? |
 |---|---|---|---|
 | 01 Minimal RAG | `app.py` (uses `01_minimal_rag.py`) | The whole pipeline: load, chunk, embed, store, retrieve, generate | Yes |
 | 02 Chunking | `app_02_chunking.py` | Chunking strategies compared on a golden set, plus contextual chunking and parent-child chunking (strategy F) | Only for contextual chunking |
@@ -112,18 +136,20 @@ Open http://localhost:8501 and pick a step in the sidebar.
 | 05 Citations | `app_05_citations.py` | Answers with numbered, checked sources | Yes |
 | 06 Evaluation | `app_06_evaluation.py` | Retrieval metrics + LLM-as-judge, runs saved and compared | Yes |
 | 07 Agentic RAG | `app_07_agentic.py` | A LangGraph agent that routes, searches, checks whether the sources are enough, and rewrites; optional HyDE, step-back and decomposition | Yes |
-| 08 Bonus: logging and traces | `app_08_logging.py`, `rag_trace.py` | Tracing every step to `logs/traces.jsonl` and finding the step that lost the evidence | Optional (a switch on the page) |
+| 08 Bonus: logging and traces | `app_08_logging.py` | Tracing every step to `logs/traces.jsonl` and finding the step that lost the evidence | Optional (a switch on the page) |
 | 09 Bonus: data types | `app_09_data_types.py` | Detecting and parsing PDF, Word, Excel/CSV, images, audio and zip files | No |
 | 10 Bonus: RAG challenges | `app_10_challenges.py` | Common failure points, a symptom-based diagnosis and a production checklist | No |
 
-**First run:** the first page you open downloads the embedding model (about 1.2 GB), and page 04 downloads the reranker (about 2.3 GB). The app then embeds `data/` and stores the vectors in Qdrant. Later runs reuse them, so they start much faster.
+**First run:** the first lesson or question downloads the embedding model (about 1.2 GB) and the reranker (about 2.3 GB), then embeds `data/` and stores the vectors in Qdrant. Later runs reuse them, so they start much faster.
+
+**Qdrant in local mode:** without a working Qdrant server, vectors are stored in `qdrant_local/`, which only one program can open at a time. Then run either the app or the lessons, not both, or start the Qdrant server (section 2).
 
 ### The terminal scripts
 
 These are the same ideas without a UI. They're useful for reading the code top to bottom.
 
 ```bash
-python 01_minimal_rag.py "MAP khác MLE ở điểm nào?"
+python learn/01_minimal_rag.py "MAP khác MLE ở điểm nào?"
 ```
 
 | Script | Topic | Needs |
@@ -136,18 +162,18 @@ python 01_minimal_rag.py "MAP khác MLE ở điểm nào?"
 | `06_evaluation.py` | Evaluation with Claude as judge (about 26 calls) | `ANTHROPIC_API_KEY` |
 | `07_agentic_rag.py` | Agentic RAG with LangGraph | `ANTHROPIC_API_KEY` |
 
-Shared code lives in `rag_lib.py`, in sections numbered like the steps.
+The lessons import the shared code as `rag_lib` (`learn/rag_lib.py`); it lives in `minirag/`, and `minirag/lib.py` says which module holds each section.
 
-### Evaluating from the terminal (`eval_cli.py`)
+### Evaluating from the terminal (`eval/eval_cli.py`)
 
-`eval_cli.py` scores the default pipeline (strategy C, hybrid search, rerank, top 4) on the shared 60-question golden set `golden_set_all_vi.json`. With `--retrieval-only` it makes no LLM calls and takes about a minute with the default models on a machine with a GPU (about 20 seconds with the old, smaller models).
+`eval/eval_cli.py` scores the default pipeline (strategy C, hybrid search, rerank, top 4) on the shared 60-question golden set `eval/golden/golden_set_all_vi.json`. With `--retrieval-only` it makes no LLM calls and takes about a minute with the default models on a machine with a GPU (about 20 seconds with the old, smaller models).
 
 ```bash
-python eval_cli.py --retrieval-only
+python eval/eval_cli.py --retrieval-only
 ```
 
 ```bash
-python eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --reranker BAAI/bge-reranker-v2-m3 --compare latest
+python eval/eval_cli.py --retrieval-only --embedding BAAI/bge-m3 --reranker BAAI/bge-reranker-v2-m3 --compare latest
 ```
 
 It reports hit@k, MRR, recall@1/5/10 and nDCG@10, broken down by category and tag, plus the refusal rates of the rerank threshold on `not_in_docs` and answerable questions, the embedding time and the memory used. Each run is saved in `eval_runs/cli_<time>.json`. `--compare latest` prints the run next to the previous one and exits with code 1 if recall@5 dropped. At load, the script stops if an evidence snippet of an answerable question is not in `data/`.
@@ -221,12 +247,12 @@ Binding Qdrant to `127.0.0.1` keeps it reachable only from the server itself.
 
 ```ini
 [Unit]
-Description=MiniRag Streamlit app
+Description=Học RAG lessons (Streamlit)
 After=network-online.target docker.service
 
 [Service]
 User=minirag
-WorkingDirectory=/opt/minirag
+WorkingDirectory=/opt/minirag/learn
 ExecStart=/opt/minirag/.venv/bin/streamlit run app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true
 Restart=on-failure
 
@@ -273,7 +299,8 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 | `qdrant_storage/` | Qdrant Docker container | Vector database (server mode) |
 | `qdrant_local/` | app, when no Qdrant server runs | Vector database (local mode) |
 | `context_cache.json` | page 02, contextual chunking | Context written by the LLM for each chunk. Rebuilding it takes many LLM calls, so keep it if you can. |
-| `eval_runs/` | pages 06 and 07 | Saved evaluation runs (JSON + CSV) |
+| `eval_runs/` | `eval/eval_cli.py`, lesson 06, the app's Đánh giá screen | Saved evaluation runs (JSON + CSV) |
+| `var/minirag.db` | the app, `eval_cli.py`, lessons 06 and 07 | Run log and evaluation results (SQLite) |
 | `logs/traces.jsonl` | page 08 | One JSON trace per question |
 | `eval_results.json` | `06_evaluation.py` | Results of the terminal evaluation |
 
@@ -288,12 +315,13 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 | `ModuleNotFoundError` | Activate `.venv` and run `pip install -r requirements.txt` again. |
 | `Connection refused` to `localhost:11434` | Ollama isn't running. Start the Ollama app or run `ollama serve`. |
 | `model "gemma4" not found` | Run `ollama pull gemma4`, or set `OLLAMA_MODEL` to a name from `ollama list`. |
-| Authentication error from Anthropic | Check that `.env` sits next to `app.py` and contains `ANTHROPIC_API_KEY=...`. |
+| Authentication error from Anthropic | Check that `.env` sits in the project folder and contains `ANTHROPIC_API_KEY=...`. |
 | App shows "Qdrant local mode" | No Qdrant server at `QDRANT_URL`. That's fine; run `docker start qdrant` if you want the server and dashboard. |
 | Page says "server Qdrant báo lỗi ..., đã lưu bằng local mode" | The Qdrant server is up but can't create a collection, often because the `qdrant_storage/` folder it mounts was deleted. The app keeps working in local mode. To fix the server, recreate the container with the `docker run` command in section 2 (collections in a deleted folder are lost and get rebuilt). |
 | Model download hangs | The first run needs access to huggingface.co. Behind a proxy, set `HTTPS_PROXY`. |
 | The first question is slow | Models load and documents are embedded once. Later questions are fast. |
-| Port 8501 already in use | `streamlit run app.py --server.port 8502` |
+| Port 8501 already in use | `LEARN_PORT=8502 ./start_learn.sh` |
+| Port 8000 already in use | Another API is running (often an earlier `./start_app.sh`). Stop it, or `API_PORT=8001 ./start_app.sh` and set `MINIRAG_API=http://localhost:8001` for the web app. |
 
 ---
 
@@ -301,19 +329,43 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 
 ```
 MiniRag/
-├── README.md                 this guide
-├── PYTHON_PRIMER.md          the Python syntax used in the code
-├── requirements.txt          Python packages
-├── .env.example              settings template (copy to .env)
+├── start_app.sh              start the MiniRag app (API + web)
+├── start_learn.sh            start the lessons (Streamlit)
+├── README.md, requirements.txt, requirements-dev.txt, .env.example
+│
+├── minirag/                  SHARED CORE, used by the app, the lessons and eval_cli
+│   ├── basics.py             settings, loader, embeddings, LLM (shared copy of lesson 01)
+│   ├── common.py             model lists, golden-set paths, token budgets
+│   ├── chunking.py           chunking strategies A to F, contextual chunking
+│   ├── retrieval/            keyword.py (BM25, RRF), rerank.py, pipeline.py (hybrid + rerank + threshold)
+│   ├── store.py              Qdrant (dense and hybrid collections)
+│   ├── citations.py, generation.py   answers with numbered sources, citation check
+│   ├── agents/graph.py       the LangGraph agent
+│   ├── conversation.py       follow-up questions rewritten with the chat history
+│   ├── evaluation/           metrics, LLM judge, agent and multi-turn evaluation
+│   ├── engine.py             builds the pipeline from a profile in config/profiles.toml
+│   ├── runstore.py           run log and evaluation results in var/minirag.db
+│   ├── tracing.py            traces for lesson 08
+│   └── lib.py                everything the lessons import as rag_lib, in one place
+│
+├── api/                      THE APP'S BACKEND (FastAPI): main.py, routes/, jobs.py
+├── web/                      THE APP'S FRONTEND (React + Vite + TypeScript)
+│   └── src/  studio/ (screens), lucian/ (Lucian UX/UI elements), lib/ (API, SSE, text)
+│
+├── learn/                    THE LESSONS (Streamlit)
+│   ├── app.py                entry point: menu, home page, lesson 01
+│   ├── app_02_ … app_10_*.py lessons 02 to 10
+│   ├── 01_ … 07_*.py         terminal versions of lessons 01 to 07
+│   ├── ui_help.py, pipeline_diagram.py   help text, glossary, pipeline diagram
+│   ├── rag_lib.py, vector_db.py, rag_trace.py   short names the lessons import
+│   ├── .streamlit/config.toml   theme of the lessons
+│   └── PYTHON_PRIMER.md
+│
+├── eval/                     EVALUATION: eval_cli.py and golden/ (the golden sets)
+├── config/profiles.toml      named pipeline settings for the app
 ├── data/                     knowledge base: Vietnamese math lessons (HTML)
-├── app.py                    Streamlit entry point, page 01 and the sidebar menu
-├── app_02_ … app_10_*.py     pages 02 to 10
-├── 01_ … 07_*.py             terminal versions of steps 01 to 07
-├── rag_lib.py                shared building blocks (loading, chunking, search, metrics)
-├── vector_db.py              Qdrant storage (server or local mode)
-├── rag_trace.py              tracing used by page 08
-├── pipeline_diagram.py       pipeline diagram at the top of each page
-├── ui_help.py                help text and glossary shown in the app
-├── context_cache.json        cached LLM context for contextual chunking
-└── golden_set*.json          evaluation questions with evidence and reference answers
+├── docs/                     plans, lab notes (docs/labs/), guides
+└── tests/                    pytest: core parity, run store, API
 ```
+
+Rule of thumb: code used by more than one app goes in `minirag/`; code that only draws a screen stays in `web/` (app) or `learn/` (lessons).

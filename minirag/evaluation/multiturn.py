@@ -20,12 +20,12 @@ import time
 from pathlib import Path
 
 from minirag import engine, runstore
-from minirag.common import PROJECT_DIR
+from minirag.common import GOLDEN_DIR
 from minirag.conversation import condense
 from minirag.evaluation.metrics import score_ranking
 from minirag.retrieval.pipeline import retrieve_with_threshold
 
-GOLDEN = PROJECT_DIR / "golden_set_multiturn_vi.json"
+GOLDEN = GOLDEN_DIR / "golden_set_multiturn_vi.json"
 VARIANTS = ("raw", "rewritten", "reference")
 
 

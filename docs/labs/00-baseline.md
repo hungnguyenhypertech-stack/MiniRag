@@ -21,8 +21,8 @@ Trong 60 câu, có 48 câu được chấm recall và MRR: `fact_single` 18 câu
 Lệnh chạy:
 
 ```bash
-python eval_cli.py --retrieval-only --threshold none --label baseline-run1
-python eval_cli.py --retrieval-only --threshold none --label baseline-run2 --compare latest
+python eval/eval_cli.py --retrieval-only --threshold none --label baseline-run1
+python eval/eval_cli.py --retrieval-only --threshold none --label baseline-run2 --compare latest
 ```
 
 ## Kiểm tra golden set khi nạp

@@ -1,5 +1,4 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { LESSONS, Learn } from "./learn/Learn";
 import { CommandPalette, type Command } from "./lucian/CommandPalette";
 import { Sidebar, icons, type NavGroup } from "./lucian/Sidebar";
 import { ThemeButton } from "./lucian/ThemeButton";
@@ -14,7 +13,7 @@ import { Runs } from "./studio/Runs";
 
 const GROUPS: NavGroup[] = [
   {
-    title: "Studio",
+    title: "Agent RAG",
     items: [
       { to: "/studio/chat", label: "Hỏi đáp", icon: icons.chat },
       { to: "/studio/runs", label: "Nhật ký chạy", icon: icons.runs },
@@ -24,18 +23,16 @@ const GROUPS: NavGroup[] = [
       { to: "/studio/health", label: "Tình trạng", icon: icons.health },
     ],
   },
-  { title: "Học", items: [{ to: "/learn", label: "Bài học 01–10", icon: icons.learn }] },
 ];
 
 const TITLES: [RegExp, string, string][] = [
-  [/^\/studio\/chat/, "Hỏi đáp với agent", "Studio"],
-  [/^\/studio\/runs\/./, "Chi tiết một lần chạy", "Studio · Nhật ký chạy"],
-  [/^\/studio\/runs/, "Nhật ký chạy", "Studio"],
-  [/^\/studio\/eval/, "Đánh giá", "Studio"],
-  [/^\/studio\/agents/, "Các bước của agent", "Studio"],
-  [/^\/studio\/knowledge/, "Tài liệu", "Studio"],
-  [/^\/studio\/health/, "Tình trạng hệ thống", "Studio"],
-  [/^\/learn/, "Bài học", "Học"],
+  [/^\/studio\/chat/, "Hỏi đáp với agent", "MiniRag"],
+  [/^\/studio\/runs\/./, "Chi tiết một lần chạy", "Nhật ký chạy"],
+  [/^\/studio\/runs/, "Nhật ký chạy", "MiniRag"],
+  [/^\/studio\/eval/, "Đánh giá", "MiniRag"],
+  [/^\/studio\/agents/, "Các bước của agent", "MiniRag"],
+  [/^\/studio\/knowledge/, "Tài liệu", "MiniRag"],
+  [/^\/studio\/health/, "Tình trạng hệ thống", "MiniRag"],
 ];
 
 export default function App() {
@@ -47,7 +44,6 @@ export default function App() {
 
   const commands: Command[] = [
     ...GROUPS.flatMap((g) => g.items.map((i) => ({ group: "Đi tới", name: i.label, icon: "doc" as const, color: "linear-gradient(140deg,#8B6CFF,#5B8CFF)", run: () => navigate(i.to) }))),
-    ...LESSONS.map((l) => ({ group: "Bài học", name: `Bài ${l.n}. ${l.title}`, icon: "doc" as const, run: () => navigate(`/learn/${l.n}`) })),
     { group: "Lệnh", name: "Hỏi câu mới", icon: "plus", run: () => navigate("/studio/chat") },
     { group: "Lệnh", name: "Đổi sáng / tối", icon: "moon", run: toggle },
     { group: "Lệnh", name: "Chạy eval retrieval", icon: "chart", run: () => navigate("/studio/eval?start=retrieval") },
@@ -77,8 +73,6 @@ export default function App() {
             <Route path="/studio/knowledge" element={<Knowledge />} />
             <Route path="/studio/health" element={<HealthPage />} />
             <Route path="/studio/*" element={<Placeholder />} />
-            <Route path="/learn" element={<Learn theme={theme} />} />
-            <Route path="/learn/:lesson" element={<Learn theme={theme} />} />
             <Route path="*" element={<Navigate to="/studio/chat" replace />} />
           </Routes>
         </div>

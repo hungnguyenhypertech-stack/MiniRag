@@ -21,11 +21,13 @@ from minirag import basics as step01
 # PROJECT_DIR is the project folder (the parent of minirag/). The "/" operator joins paths.
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_DIR / "data"
+# Golden sets (test questions with evidence) live in eval/golden/.
+GOLDEN_DIR = PROJECT_DIR / "eval" / "golden"
 
 # Golden sets = test questions + a short "evidence" text that the right chunk
 # must contain. Name shown in the UI -> file.
 GOLDEN_SETS = {
-    "Vietnamese lessons (golden_set_vi.json)": PROJECT_DIR / "golden_set_vi.json",
+    "Vietnamese lessons (golden_set_vi.json)": GOLDEN_DIR / "golden_set_vi.json",
 }
 GOLDEN_SET_PATH = GOLDEN_SETS["Vietnamese lessons (golden_set_vi.json)"]  # the default
 
@@ -43,10 +45,10 @@ KEYWORD_QUERIES_VI = [
 # plus "category" (which test group) and "why" (what the question shows, with the
 # ranks measured on Dec 7 for strategy C, 800/100). Open the JSON files to read them.
 PAGE_QUESTION_SETS = {
-    "03": PROJECT_DIR / "golden_set_hybrid_vi.json",
-    "04": PROJECT_DIR / "golden_set_rerank_vi.json",
-    "05": PROJECT_DIR / "golden_set_citations_vi.json",
-    "07": PROJECT_DIR / "golden_set_agentic_vi.json",
+    "03": GOLDEN_DIR / "golden_set_hybrid_vi.json",
+    "04": GOLDEN_DIR / "golden_set_rerank_vi.json",
+    "05": GOLDEN_DIR / "golden_set_citations_vi.json",
+    "07": GOLDEN_DIR / "golden_set_agentic_vi.json",
 }
 
 # Step 1 (01_minimal_rag.py) has the loader for data/ and the embedding setup.

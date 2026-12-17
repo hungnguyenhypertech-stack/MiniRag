@@ -56,13 +56,13 @@ Mọi lần chạy cần dùng retrieval mặc định sau cấp 5: strategy C 8
 Mỗi lệnh dưới đây là một cấu hình, chạy trên cùng tập con `l6`. Nên chạy trong background, vì mỗi lệnh mất khoảng 50 đến 70 phút:
 
 ```bash
-python eval_cli.py --agentic --ids l6 --grader old --label l6-old-r1      # grader cũ, lần 1
-python eval_cli.py --agentic --ids l6 --grader old --label l6-old-r2      # grader cũ, lần 2 (đo nhiễu)
-python eval_cli.py --agentic --ids l6 --grader new --label l6-new-r1      # grader mới
-python eval_cli.py --agentic --ids l6 --grader new --decompose --label l6-new-decompose
-python eval_cli.py --agentic --ids l6 --grader new --hyde --label l6-new-hyde
-python eval_cli.py --agentic --ids l6 --grader new --stepback --label l6-new-stepback
-python eval_cli.py --report eval_runs/cli_*_l6-*.json                     # bảng tổng và bảng theo category, tag
+python eval/eval_cli.py --agentic --ids l6 --grader old --label l6-old-r1      # grader cũ, lần 1
+python eval/eval_cli.py --agentic --ids l6 --grader old --label l6-old-r2      # grader cũ, lần 2 (đo nhiễu)
+python eval/eval_cli.py --agentic --ids l6 --grader new --label l6-new-r1      # grader mới
+python eval/eval_cli.py --agentic --ids l6 --grader new --decompose --label l6-new-decompose
+python eval/eval_cli.py --agentic --ids l6 --grader new --hyde --label l6-new-hyde
+python eval/eval_cli.py --agentic --ids l6 --grader new --stepback --label l6-new-stepback
+python eval/eval_cli.py --report eval_runs/cli_*_l6-*.json                     # bảng tổng và bảng theo category, tag
 ```
 
 Script `eval_runs/l6_runs.sh` (không nằm trong git, vì `eval_runs/` bị bỏ qua) chạy lần lượt các lệnh trên. Nếu một lần chạy bị dừng giữa chừng, thêm `--resume eval_runs/cli_<thời gian>_<label>.json` vào đúng lệnh đó để chạy tiếp từ câu chưa xong. Muốn đo trên cả 60 câu thì bỏ `--ids l6`, nhưng mỗi cấu hình sẽ mất khoảng 2,5 giờ.
@@ -79,7 +79,7 @@ Khi đọc kết quả, cần so ba nhóm số:
 
 ## Số đo
 
-_Chưa đo._ Phần này sẽ có bảng so sánh grader cũ và mới (hai lần chạy của grader cũ để đo nhiễu), và bảng của từng node mở rộng theo category và tag, lấy từ `python eval_cli.py --report ...`.
+_Chưa đo._ Phần này sẽ có bảng so sánh grader cũ và mới (hai lần chạy của grader cũ để đo nhiễu), và bảng của từng node mở rộng theo category và tag, lấy từ `python eval/eval_cli.py --report ...`.
 
 Lần chạy thử duy nhất (3 câu, bật cả ba node, chỉ để kiểm tra code chạy được) cho thấy mỗi lần gọi gemma4 mất khoảng 20 giây, và một câu bật cả ba node cần 8 lần gọi LLM, khoảng 3 phút. Con số này chỉ dùng để ước lượng thời gian chạy, không dùng để kết luận.
 

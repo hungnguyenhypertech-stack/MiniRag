@@ -305,6 +305,8 @@ Job dài (eval run, ingest) chạy trong một worker nền của chính FastAPI
 
 > **Trạng thái (17/12/2026), branch `redesign`:** giai đoạn 0 đến 7 đã xong (commit `ab889a4` đến giai đoạn 6–7). Còn giai đoạn 8: chuyển 10 bài học sang React; trong lúc chờ, khu Learn mở trang Streamlit tương ứng.
 
+> **Thay đổi ngày 17/12/2026 (Hưng):** phần học được tách hẳn khỏi app. App MiniRag (`./start_app.sh`, FastAPI + React) không còn khu Learn và không dùng từ ngữ của bài học. Phần học vẫn là Streamlit (`./start_learn.sh`), được thiết kế lại (menu theo nhóm, trang chủ, theme chung bảng màu với app) và nằm trong thư mục `learn/`. Giai đoạn 8 (viết lại bài học bằng React) bị bỏ. Cấu trúc thư mục mới nằm ở mục 7 của README.
+
 Công sức ước lượng như UPGRADE_PLAN: **S** khoảng một buổi, **M** một đến hai ngày, **L** khoảng một tuần. Mỗi giai đoạn là một commit riêng.
 
 | Giai đoạn | Việc | Công sức | Xong khi |

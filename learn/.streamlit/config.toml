@@ -1,0 +1,42 @@
+# Theme of the learning app (streamlit run app.py from this folder). It follows the light or dark
+# setting of the browser, with the same palette as the MiniRag app (Lucian UX/UI tokens).
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+font = "sans-serif"
+headingFont = "sans-serif"
+baseRadius = "large"
+buttonRadius = "medium"
+showWidgetBorder = true
+showSidebarBorder = false
+codeFontSize = "0.85rem"
+
+[theme.light]
+primaryColor = "#6A57F2"
+backgroundColor = "#F4F2EE"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#16151B"
+borderColor = "#E3DFD8"
+linkColor = "#6A57F2"
+codeBackgroundColor = "#EAE7E1"
+
+[theme.light.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F3EF"
+
+[theme.dark]
+primaryColor = "#B7A4FF"
+backgroundColor = "#07080D"
+secondaryBackgroundColor = "#13141C"
+textColor = "#F4F0E8"
+borderColor = "#252632"
+linkColor = "#B7A4FF"
+codeBackgroundColor = "#1A1B25"
+
+[theme.dark.sidebar]
+backgroundColor = "#13141C"
+secondaryBackgroundColor = "#1A1B25"
