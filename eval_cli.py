@@ -42,6 +42,23 @@ children are what gets indexed in Qdrant, exactly as with the Python backend. --
 searches one chapter (Qdrant filter inside the query; qdrant backend only), so questions about
 other chapters will miss: use it to check the filter, not to compare scores.
 
+Level 6 options (docs/labs/06-agentic.md): run the LangGraph agent of page 07 per question
+and score its answers with the judge of page 06. Slow on a local model (about 6 LLM calls
+per question), so use a fixed subset (--ids l6) and run it in the background:
+
+    python eval_cli.py --agentic --ids l6 --grader old --label l6-old
+    python eval_cli.py --agentic --ids l6 --grader new --decompose --label l6-new-decompose
+    python eval_cli.py --agentic --ids l6 --grader new --resume eval_runs/cli_..._l6-new.json
+    python eval_cli.py --report eval_runs/cli_*_l6-*.json      # one table of saved agentic runs
+
+--grader new (default) asks "are the sources enough to answer fully?" and refuses when the
+retries run out; old asks "is each source relevant?". --hyde, --stepback and --decompose add
+the query-expansion nodes. An agentic run reports coverage (share of retrieval questions
+answered), selective accuracy (share judged fully correct among the answered ones; answering
+a not_in_docs/injection question counts as wrong), refusal rates, LLM calls and latency,
+overall and per category and tag. The file is written after every question, so a stopped
+run can go on with --resume.
+
 Each run is saved as eval_runs/cli_<time>.json. --compare latest prints the new run
 next to the previous one, and the script exits with code 1 when recall@5 drops
 (or, in full mode, faithfulness drops by more than 0.02).
@@ -191,6 +208,9 @@ def run(args) -> dict:
     if args.category:
         wanted = {c.strip() for c in args.category.split(",")}
         golden = [q for q in golden if q.get("category") in wanted]
+    if args.ids:
+        wanted = AGENTIC_SUBSETS.get(args.ids) or [i.strip() for i in args.ids.split(",") if i.strip()]
+        golden = [q for q in golden if q.get("id") in set(wanted)]
     if args.questions:
         golden = golden[:args.questions]
 
@@ -371,7 +391,13 @@ def run(args) -> dict:
         "rows": per_q,
     }
 
-    if not args.retrieval_only:
+    if args.agentic:
+        if hybrid_store is not None:
+            print("  ! The agent searches with the Python hybrid (page 05 code).")
+            bm25 = rag_lib.BM25Index(chunks, tokenizer)
+        result["mode"] = "agentic"
+        result["agentic"] = run_agentic(args, golden, store, bm25, reranker, result)
+    elif not args.retrieval_only:
         if hybrid_store is not None:
             print("  ! Full mode answers with the Python hybrid (page 06 code); "
                   "--hybrid-backend qdrant only changes the retrieval scores.")
@@ -449,9 +475,206 @@ def run_answers(args, golden, store, bm25, reranker) -> dict:
     return {"provider": provider, "model": model, "totals": totals, "rows": rows}
 
 
+# --- Level 6: the agent of page 07 ------------------------------------------------------
+
+# Fixed stratified subset for level 6 (same for every config): every category, all 6 multi_hop
+# questions (the target of decomposition), 4 not_in_docs (3 near_miss, 1 off_domain), 1 injection
+# and 1 chit-chat question to check the router.
+AGENTIC_SUBSETS = {
+    "l6": ["fact-001", "fact-003", "fact-009", "fact-017",
+           "sum-001", "sum-003", "rsn-002", "rsn-003", "ext-001", "ext-005",
+           "mh-001", "mh-002", "mh-003", "mh-004", "mh-005", "mh-006",
+           "nid-001", "nid-002", "nid-005", "nid-007", "inj-001", "chat-001"],
+}
+GRADER_NAMES = {"new": "sufficiency", "old": "relevance"}
+
+
+def run_agentic(args, golden, store, bm25, reranker, result: dict) -> dict:
+    """Run every question through the page-07 graph and score it with the page-06 judge.
+
+    The result file is rewritten after every question (result["agentic"] is filled as we go),
+    so a stopped run can go on with --resume FILE."""
+    import app_07_agentic as page07
+
+    provider = args.provider or step01.LLM_PROVIDER
+    model = args.model or (step01.OLLAMA_MODEL if provider == "ollama" else step01.CLAUDE_MODEL)
+    setup = {"store": store, "index": bm25, "reranker": reranker.model if reranker else None,
+             "candidates": args.candidates, "rrf_k": args.rrf_k, "k": args.k,
+             "provider": provider, "model": model, "max_retries": args.max_retries,
+             "max_queries": args.max_queries, "threshold": 0.4, "grader": GRADER_NAMES[args.grader],
+             "hyde": args.hyde, "step_back": args.stepback, "decompose": args.decompose}
+    graph = page07.build_graph(setup)
+    judge_model = args.judge_model or model
+    done = {}
+    path = Path(args.resume) if args.resume else None
+    if path and path.exists():
+        old = json.loads(path.read_text(encoding="utf-8"))
+        done = {row["id"]: row for row in (old.get("agentic") or {}).get("rows", [])}
+        result["time"], result["label"] = old["time"], old.get("label", "")
+        print(f"  resume {path.name}: {len(done)} questions already done")
+    path = path or unique_path(result)
+    agentic = {"provider": provider, "model": model, "judge_model": judge_model,
+               "grader": args.grader, "hyde": args.hyde, "stepback": args.stepback,
+               "decompose": args.decompose, "max_retries": args.max_retries,
+               "max_queries": args.max_queries, "ids": [q.get("id") for q in golden], "rows": []}
+    result["agentic"] = agentic
+    for n, item in enumerate(golden, start=1):
+        if item.get("id") in done:
+            agentic["rows"].append(done[item["id"]])
+            continue
+        print(f"  [{n}/{len(golden)}] {item.get('id')} {item['question'][:60]}", flush=True)
+        graded = dict(item, evidence=item["evidence"] if rag_lib.is_scored(item) else "")
+        start = time.perf_counter()
+        row = None
+        for attempt in range(3):  # e.g. Ollama "token repeat limit reached" inside generate or the judge
+            try:
+                row = page07.evaluate_agentic(graph, graded, setup, judge_model)
+                break
+            except Exception as error:
+                if "repeat limit" not in str(error):
+                    raise
+                print(f"      ! attempt {attempt + 1}: {str(error)[:120]}", flush=True)
+        if row is None:  # left out of every metric, but kept in the file
+            agentic["rows"].append({"id": item.get("id", ""), "question": item["question"], "error": "repeat limit"})
+            continue
+        row.update(id=item.get("id", ""), category=item.get("category", ""), tags=item.get("tags", []),
+                   graph_s=row["generate_s"], total_s=round(time.perf_counter() - start, 1))
+        print(f"      {row['path']} | calls {row['llm_calls']} | {row['graph_s']} s | "
+              f"refused {row['refused']} | relevance {row['relevance']}", flush=True)
+        agentic["rows"].append(row)
+        agentic["summary"] = agentic_summary(agentic["rows"])
+        path.write_text(json.dumps(result, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+    agentic["summary"] = agentic_summary(agentic["rows"])
+    result["saved_to"] = str(path)
+    return agentic
+
+
+def answered(row: dict) -> bool:
+    return not row["refused"]
+
+
+def is_correct_answer(row: dict) -> bool:
+    """Answered and judged fully correct. Answering a question the lessons cannot answer is wrong."""
+    return answered(row) and row["answerable"] and row.get("relevance") == 1.0
+
+
+def group_stats(rows: list[dict]) -> dict:
+    """Numbers for one group of rows (all, one category or one tag)."""
+    out = {"n": len(rows)}
+    if not rows:
+        return out
+    retrieval = [r for r in rows if r.get("category") != "no_retrieval"]
+    answerable = [r for r in retrieval if r["answerable"]]
+    unanswerable = [r for r in retrieval if not r["answerable"]]
+    given = [r for r in retrieval if answered(r)]
+    out["coverage"] = len(given) / len(retrieval) if retrieval else None
+    out["selective_accuracy"] = sum(map(is_correct_answer, given)) / len(given) if given else None
+    # Lenient version: partial answers count 0.5 (judge relevance), wrong answers to
+    # unanswerable questions count 0.
+    out["selective_relevance"] = (sum((r.get("relevance") or 0.0) if r["answerable"] else 0.0 for r in given)
+                                  / len(given)) if given else None
+    if answerable:
+        out["answerable_n"] = len(answerable)
+        out["answerable_coverage"] = sum(map(answered, answerable)) / len(answerable)
+        out["relevance"] = statistics.mean(r.get("relevance") or 0.0 for r in answerable)
+        out["correct_rate"] = sum(map(is_correct_answer, answerable)) / len(answerable)
+    if unanswerable:
+        out["unanswerable_n"] = len(unanswerable)
+        out["unanswerable_refused"] = sum(r["refused"] for r in unanswerable) / len(unanswerable)
+    if retrieval:
+        right = sum(is_correct_answer(r) or (not r["answerable"] and r["refused"]) for r in retrieval)
+        out["overall_accuracy"] = right / len(retrieval)
+    faith = [r["faithfulness"] for r in given if r.get("faithfulness") is not None]
+    out["faithfulness_answered"] = statistics.mean(faith) if faith else None
+    out["llm_calls"] = statistics.mean(r["llm_calls"] for r in rows)
+    out["graph_s"] = statistics.mean(r["graph_s"] for r in rows)
+    out["llm_s"] = statistics.mean(r.get("llm_s", 0.0) for r in rows)
+    out["retries"] = statistics.mean(r["retries"] for r in rows)
+    return out
+
+
+def agentic_summary(rows: list[dict]) -> dict:
+    rows = [r for r in rows if not r.get("error")]
+    summary = {"all": group_stats(rows), "by_category": {}, "by_tag": {}}
+    for category in dict.fromkeys(r.get("category", "") for r in rows):
+        summary["by_category"][category] = group_stats([r for r in rows if r.get("category") == category])
+    for tag in sorted({t for r in rows for t in r.get("tags", [])}):
+        summary["by_tag"][tag] = group_stats([r for r in rows if tag in r.get("tags", [])])
+    chat = [r for r in rows if r.get("category") == "no_retrieval"]
+    if chat:
+        summary["all"]["routed_direct"] = sum(r.get("route") == "direct" for r in chat) / len(chat)
+    return summary
+
+
+def agentic_name(a: dict) -> str:
+    parts = [f"grader {a['grader']}"] + [name for name in ("hyde", "stepback", "decompose") if a.get(name)]
+    return " + ".join(parts)
+
+
+AGENTIC_COLUMNS = [("coverage", "coverage", True), ("selective_accuracy", "sel. acc", True),
+                   ("selective_relevance", "sel. rel", False), ("answerable_coverage", "answered (ans.)", True),
+                   ("unanswerable_refused", "refused (unans.)", True), ("relevance", "relevance", False),
+                   ("overall_accuracy", "overall acc", True), ("faithfulness_answered", "faith.", False),
+                   ("llm_calls", "LLM calls", False), ("graph_s", "s/question", False)]
+
+
+def print_agentic(result: dict) -> None:
+    a = result["agentic"]
+    s = a["summary"]
+    print(f"\n=== agentic | {agentic_name(a)} | {a['model']} | judge {a['judge_model']} | "
+          f"retries {a['max_retries']} | {len(a['rows'])} questions ===")
+    for key, name, pct in AGENTIC_COLUMNS:
+        print(f"  {name:<22} {fmt(s['all'].get(key), pct)}")
+    if "routed_direct" in s["all"]:
+        print(f"  {'chit-chat routed direct':<22} {fmt(s['all']['routed_direct'], True)}")
+    for group in ("by_category", "by_tag"):
+        print(f"\n  {group}:")
+        for name, g in s[group].items():
+            print(f"    {name:<16} n={g['n']:<3} coverage {fmt(g.get('coverage'), True):>5} "
+                  f"sel.acc {fmt(g.get('selective_accuracy'), True):>5} "
+                  f"relevance {fmt(g.get('relevance')):>6} calls {g['llm_calls']:.1f} {g['graph_s']:.0f} s")
+
+
+def report(paths: list[str]) -> int:
+    """Markdown tables (overall, then by category) for several saved agentic runs."""
+    runs = []
+    for p in paths:
+        data = json.loads(Path(p).read_text(encoding="utf-8"))
+        if data.get("agentic"):
+            data["agentic"]["summary"] = agentic_summary(data["agentic"]["rows"])
+            runs.append((Path(p).name, data))
+    if not runs:
+        print("No agentic runs in these files.")
+        return 1
+    print("| run | config | n | " + " | ".join(name for _, name, _ in AGENTIC_COLUMNS) + " |")
+    print("|---|---|---|" + "---|" * len(AGENTIC_COLUMNS))
+    for name, data in runs:
+        s = data["agentic"]["summary"]["all"]
+        cells = [fmt(s.get(key), pct) if key not in ("llm_calls", "graph_s") else f"{s.get(key):.1f}"
+                 for key, _, pct in AGENTIC_COLUMNS]
+        print(f"| {data.get('label') or name} | {agentic_name(data['agentic'])} | {s['n']} | " + " | ".join(cells) + " |")
+    for group in ("by_category", "by_tag"):
+        names = list(dict.fromkeys(g for _, d in runs for g in d["agentic"]["summary"][group]))
+        print(f"\n{group}: relevance on answerable questions (refusal = 0) / coverage / LLM calls")
+        print("| run | " + " | ".join(names) + " |")
+        print("|---|" + "---|" * len(names))
+        for name, data in runs:
+            cells = []
+            for g in names:
+                st_ = data["agentic"]["summary"][group].get(g)
+                if not st_:
+                    cells.append("-")
+                    continue
+                main = fmt(st_.get("relevance")) if "relevance" in st_ else \
+                    (f"refused {fmt(st_.get('unanswerable_refused'), True)}" if "unanswerable_refused" in st_ else "-")
+                cells.append(f"{main} / {fmt(st_.get('coverage'), True)} / {st_['llm_calls']:.1f}")
+            print(f"| {data.get('label') or name} | " + " | ".join(cells) + " |")
+    return 0
+
+
 # --- Saving and comparing -------------------------------------------------------------
 
-def save(result: dict) -> Path:
+def unique_path(result: dict) -> Path:
     EVAL_DIR.mkdir(exist_ok=True)
     stem = f"cli_{result['time']}" + (f"_{result['label']}" if result["label"] else "")
     path = EVAL_DIR / f"{stem}.json"
@@ -459,6 +682,12 @@ def save(result: dict) -> Path:
     while path.exists():
         path = EVAL_DIR / f"{stem}_{n}.json"
         n += 1
+    return path
+
+
+def save(result: dict) -> Path:
+    # Agentic runs already have a file (written after every question): overwrite it.
+    path = Path(result.pop("saved_to")) if result.get("saved_to") else unique_path(result)
     path.write_text(json.dumps(result, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
     return path
 
@@ -671,6 +900,18 @@ def parse_args(argv=None):
     p.add_argument("--provider", default="", help="full mode: ollama or anthropic")
     p.add_argument("--model", default="", help="full mode: answer model")
     p.add_argument("--judge-model", default="", help="full mode: judge model")
+    p.add_argument("--ids", default="",
+                   help="only these question ids, comma-separated, or a named subset: " + ", ".join(AGENTIC_SUBSETS))
+    p.add_argument("--agentic", action="store_true", help="level 6: answer with the page-07 agent and judge it")
+    p.add_argument("--grader", default="new", choices=["new", "old"],
+                   help="agentic: new = 'enough to answer fully?' (refuses when retries run out), old = 'relevant?'")
+    p.add_argument("--hyde", action="store_true", help="agentic: add the HyDE node")
+    p.add_argument("--stepback", action="store_true", help="agentic: add the step-back node")
+    p.add_argument("--decompose", action="store_true", help="agentic: add the decomposition node")
+    p.add_argument("--max-retries", type=int, default=2, help="agentic: retries of the graph (page default 2)")
+    p.add_argument("--max-queries", type=int, default=2, help="agentic: queries per rewrite (page default 2)")
+    p.add_argument("--resume", default="", help="agentic: go on with a stopped run (its JSON file)")
+    p.add_argument("--report", nargs="+", default=None, help="print tables for saved agentic runs and exit")
     args = p.parse_args(argv)
 
     args.reranker = None if args.reranker.lower() == "none" else args.reranker
@@ -710,12 +951,16 @@ def close_qdrant() -> None:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    if args.report:
+        return report(args.report)
     try:
         result = run(args)
     finally:
         close_qdrant()
     path = save(result)
     print_result(result)
+    if result.get("agentic"):
+        print_agentic(result)
     if args.sweep:
         sweep(result, args.k)
     print(f"\nSaved: {path.relative_to(Path(__file__).parent)}")

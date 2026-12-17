@@ -213,6 +213,8 @@ Lưu thư mục chương (ví dụ `chapter 04 - statistics`) vào payload của
 
 ## Cấp 6. Agent thông minh hơn (M, 2 đến 3 ngày)
 
+> **Trạng thái (17/12/2026): code xong, chưa đo.** Grader mới, ba node HyDE, step-back, decomposition và chế độ `eval_cli.py --agentic` đã có. Phần đo chưa chạy vì tốn nhiều thời gian; cách làm và lệnh chạy nằm trong [labs/06-agentic.md](labs/06-agentic.md).
+
 ### 6.1 Kiểm tra context có đủ không
 
 **Vấn đề.** Google Research thấy thêm context khiến model tự tin hơn và ít từ chối hơn, kể cả khi context không đủ để trả lời.

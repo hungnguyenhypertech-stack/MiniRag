@@ -111,7 +111,7 @@ Open http://localhost:8501 and pick a step in the sidebar.
 | 04 Reranking | `app_04_reranking.py` | Two-stage retrieval with a cross-encoder | No |
 | 05 Citations | `app_05_citations.py` | Answers with numbered, checked sources | Yes |
 | 06 Evaluation | `app_06_evaluation.py` | Retrieval metrics + LLM-as-judge, runs saved and compared | Yes |
-| 07 Agentic RAG | `app_07_agentic.py` | A LangGraph agent that routes, searches, grades and rewrites | Yes |
+| 07 Agentic RAG | `app_07_agentic.py` | A LangGraph agent that routes, searches, checks whether the sources are enough, and rewrites; optional HyDE, step-back and decomposition | Yes |
 | 08 Bonus: logging and traces | `app_08_logging.py`, `rag_trace.py` | Tracing every step to `logs/traces.jsonl` and finding the step that lost the evidence | Optional (a switch on the page) |
 | 09 Bonus: data types | `app_09_data_types.py` | Detecting and parsing PDF, Word, Excel/CSV, images, audio and zip files | No |
 | 10 Bonus: RAG challenges | `app_10_challenges.py` | Common failure points, a symptom-based diagnosis and a production checklist | No |
@@ -172,7 +172,16 @@ Hybrid search options (level 5):
 
 `docs/labs/05-hybrid-qdrant.md` has the numbers and explains why the defaults (Python backend, plain RRF, bigram) stay.
 
-Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison) `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks) and `05-hybrid-qdrant.md` (hybrid search in Qdrant, weighted RRF, Vietnamese word segmentation, filter by chapter).
+Agent options (level 6): `--agentic` answers every question with the LangGraph agent of page 07 and grades it with the judge of page 06.
+
+- `--grader new|old`: `new` (default, also the page default) asks whether the kept sources are enough to answer the whole question; if not, the agent searches again for the missing part and refuses when the retries run out. `old` only asks whether each source is relevant.
+- `--hyde`, `--stepback`, `--decompose`: add the query-expansion nodes (also checkboxes in the sidebar of page 07). Each one costs one more LLM call per question.
+- `--ids l6` runs the fixed 22-question subset used in the lab (or pass ids, e.g. `--ids mh-001,nid-001`); `--max-retries` and `--max-queries` match the page sliders.
+- The report adds coverage (share of questions answered), selective accuracy (share fully correct among the answered ones), refusal rates, LLM calls and seconds per question, overall and per category and tag. The file is written after every question; `--resume FILE` goes on with a stopped run, and `--report FILE...` prints one markdown table for several saved runs.
+
+An agent run takes 2 to 3 minutes per question with gemma4 on a laptop, so start with a few questions and run the rest in the background.
+
+Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison), `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks) `05-hybrid-qdrant.md` (hybrid search in Qdrant, weighted RRF, Vietnamese word segmentation, filter by chapter) and `06-agentic.md` (sufficiency grader, HyDE, step-back and decomposition in the agent).
 
 ---
 

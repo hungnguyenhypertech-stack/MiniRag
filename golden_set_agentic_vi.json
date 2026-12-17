@@ -36,7 +36,7 @@
  },
  {
   "category": "3. Câu hỏi nhiều phần",
-  "why": "Hai câu hỏi ở hai bài khác nhau (Bayes và Lý thuyết thông tin). Một lần tìm khó lấy đủ cả hai, nên rewrite_query có thể tách thành nhiều truy vấn.",
+  "why": "Hai câu hỏi ở hai bài khác nhau (Bayes và Lý thuyết thông tin). Một lần tìm khó lấy đủ cả hai, nên rewrite_query có thể tách thành nhiều truy vấn. Bật Decomposition ở thanh bên để xem agent tách câu này thành các câu hỏi con, mỗi câu con là một lần tìm riêng.",
   "question": "MAP khác MLE ở điểm nào, và phân kỳ KL có đối xứng không?",
   "evidence": "",
   "reference_answer": "MAP thêm tiên nghiệm và cực đại hậu nghiệm, còn MLE chỉ cực đại hàm hợp lý. KL không đối xứng: D_KL(p‖q) ≠ D_KL(q‖p)."

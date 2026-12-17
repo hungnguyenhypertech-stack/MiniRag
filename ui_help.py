@@ -240,6 +240,28 @@ HELP = {
         "Khi viết lại truy vấn, agent được tách câu hỏi thành tối đa chừng này truy vấn con.\n\n"
         "Câu hỏi nhiều phần (ví dụ so sánh hai khái niệm) cần nhiều truy vấn, mỗi truy vấn là một lần "
         "hybrid search riêng, kết quả được gộp lại.",
+    "grader":
+        "Node `grade_documents` chấm các chunk vừa tìm được theo một trong hai cách.\n\n"
+        "- **Đủ để trả lời chưa (cấp 6):** grader chấm từng chunk, rồi xét các chunk dùng được gộp lại "
+        "đã đủ để trả lời **trọn vẹn** câu hỏi chưa. Chưa đủ thì agent tìm lại bằng truy vấn khác, nhắm vào "
+        "phần còn thiếu, và giữ lại các chunk đã dùng được. Hết lượt mà vẫn chưa đủ thì agent từ chối.\n"
+        "- **Có liên quan không (cũ):** chỉ cần một chunk liên quan là agent đi tiếp tới `generate`. "
+        "Cách này hay trả lời cả khi tài liệu chỉ nói về một chủ đề gần giống.\n\n"
+        "Cách đo và so sánh hai grader nằm trong `docs/labs/06-agentic.md`.",
+    "hyde":
+        "**HyDE** (Hypothetical Document Embeddings): LLM viết thử một đoạn văn ngắn trả lời câu hỏi, "
+        "như thể trích từ bài học. Agent tìm bằng đoạn văn đó, vì nó gần với cách bài học viết hơn câu hỏi, "
+        "còn reranker vẫn chấm theo câu hỏi gốc.\n\n"
+        "Bật lên thì mỗi câu hỏi tốn thêm một lần gọi LLM. Đoạn văn giả định có thể sai, nên nó chỉ dùng để tìm, "
+        "không bao giờ đưa vào câu trả lời.",
+    "step_back":
+        "**Step-back:** LLM viết lại câu hỏi thành một câu tổng quát hơn (ví dụ từ một con số cụ thể lùi về "
+        "khái niệm chứa nó), rồi agent tìm thêm bằng câu đó.\n\n"
+        "Cách này giúp khi câu hỏi quá cụ thể so với cách bài học viết. Mỗi câu hỏi tốn thêm một lần gọi LLM.",
+    "decompose":
+        "**Decomposition:** LLM tách câu hỏi thành 2 đến 4 câu hỏi con, mỗi câu con là một lần tìm riêng.\n\n"
+        "Cách này nhắm vào câu nhiều phần (`multi_hop`). Với câu hỏi đơn, các câu con thường lặp lại nhau và "
+        "chiếm chỗ của truy vấn tốt hơn. Mỗi câu hỏi tốn thêm một lần gọi LLM.",
     "model_agent":
         "Cùng một model làm mọi node: router, viết truy vấn, chấm chunk, trả lời và kiểm tra.\n\n"
         "Agent gọi LLM nhiều lần cho một câu hỏi, nên model nhỏ trên CPU sẽ chậm. Model yếu cũng dễ "
