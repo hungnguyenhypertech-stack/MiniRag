@@ -57,24 +57,12 @@ from app_03_hybrid import (
 RERANK_SET = "Câu hỏi về rerank (golden_set_rerank_vi.json)"
 
 
-# --- Các cross-encoder để chọn ----------------------------------------------------
-# Tên model trên Hugging Face -> một dòng giải thích. Model được tải về ở lần dùng đầu tiên,
-# sau đó nằm trong cache của Hugging Face trên máy (~/.cache/huggingface).
-# Model đầu tiên trong dict là lựa chọn mặc định của các trang 04 đến 08.
-RERANKERS = {
-    "BAAI/bge-reranker-v2-m3":
-        "Đây là reranker mặc định, một model đa ngôn ngữ lớn (tải về khoảng 2,3 GB, điểm từ 0 đến 1). "
-        "Trên golden set 60 câu, "
-        "model này xếp chunk đúng lên cao hơn mmarco với cả bốn embedding model đã thử. Khi máy có GPU, "
-        "model chạy bằng float16 nên mỗi câu hỏi mất khoảng 0,4 s; chạy trên CPU thì khoảng 2,4 s.",
-    "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1":
-        "Đây là reranker mặc định cũ, một model đa ngôn ngữ nhỏ train trên mMARCO (bản dịch của MS MARCO, "
-        "có tiếng Việt), tải về khoảng 470 MB. Model này nhanh hơn bge-reranker khoảng 3 lần, nên hợp với "
-        "máy ít RAM.",
-    "cross-encoder/ms-marco-MiniLM-L-6-v2":
-        "Chỉ train trên tiếng Anh (mặc định cũ trong rag_lib.py). Khoảng 90 MB. "
-        "Chọn model này để xem rerank bằng một model không hiểu tiếng Việt thì kết quả ra sao.",
-}
+# Phần không có giao diện đã chuyển vào package minirag/ (lõi dùng chung với API và eval_cli).
+from minirag.retrieval.pipeline import (  # noqa: F401  (các trang khác import lại từ file này)
+    RERANKERS,
+    rerank_with_scores,
+    rank_change,
+)
 
 
 # --- Các hàm hỗ trợ có cache ------------------------------------------------------
@@ -91,28 +79,6 @@ def cached_reranker(model_name: str):
 
 
 # --- Rerank, từng bước một --------------------------------------------------------
-
-def rerank_with_scores(model, question: str, docs) -> list[tuple]:
-    """Chấm điểm từng cặp (câu hỏi, chunk) rồi sắp xếp lại, điểm cao nhất đứng đầu.
-
-    Giống rag_lib.Reranker.rerank, nhưng trả về cả điểm để trang hiển thị.
-    Trả về danh sách (chunk, điểm rerank).
-    """
-    if not docs:
-        return []
-    pairs = [(question, doc.page_content) for doc in docs]
-    scores = model.predict(pairs, batch_size=16)  # một con số cho mỗi cặp
-    # zip ghép từng chunk với điểm của nó; sorted xếp theo điểm (phần tử thứ 2) giảm dần.
-    return sorted(zip(docs, (float(s) for s in scores)), key=lambda pair: pair[1], reverse=True)
-
-
-def rank_change(before: int, after: int) -> str:
-    """Mũi tên cho biết chunk được kéo lên (▲) hay bị đẩy xuống (▼) bao nhiêu hạng."""
-    if before == after:
-        return "="
-    if after < before:
-        return f"▲ {before - after}"
-    return f"▼ {after - before}"
 
 
 # --- Trang -------------------------------------------------------------------------

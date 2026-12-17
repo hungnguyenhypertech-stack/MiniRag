@@ -24,7 +24,6 @@ Các trang bonus (học thêm, nằm ngoài lộ trình 01–07):
   10 Thách thức khi làm RAG   -> app_10_challenges.py
 """
 
-import importlib
 import time
 
 import streamlit as st
@@ -34,11 +33,10 @@ from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu tran
 import vector_db  # vector DB Qdrant, xem vector_db.py
 from ui_help import HELP, embedding_model_picker, show_glossary  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 
-# File bài học tên là "01_minimal_rag.py". Lệnh "import" bình thường không nhận tên
-# module bắt đầu bằng chữ số, nên phải nạp bằng importlib. Nhờ vậy giao diện dùng lại
-# đúng các hàm của file đó (load_documents, chunk_documents, ...), và giao diện với
-# script chạy trong terminal luôn chạy cùng một đoạn code.
-step01 = importlib.import_module("01_minimal_rag")
+# File bài học "01_minimal_rag.py" có bản sao dùng chung là minirag/basics.py. Giao diện dùng
+# bản trong minirag (load_documents, chunk_documents, ...), giống API và eval_cli.
+# tests/test_core_parity.py kiểm tra hai bản vẫn giống nhau.
+from minirag import basics as step01
 
 # Mỗi bước sau có file trang riêng, để file này không quá dài.
 from app_02_chunking import page_02_chunking

@@ -84,8 +84,7 @@ from pathlib import Path
 from langchain_core.vectorstores import InMemoryVectorStore
 
 import rag_lib
-
-step01 = rag_lib.step01
+from minirag import basics as step01
 EVAL_DIR = Path(__file__).parent / "eval_runs"
 DEFAULT_GOLDEN = Path(__file__).parent / "golden_set_all_vi.json"
 
@@ -451,10 +450,11 @@ def refusal_rates(rows: list[dict]) -> dict:
 def run_answers(args, golden, store, bm25, reranker) -> dict:
     """Full mode: answer each question and grade it with the judge of page 06.
 
-    This reuses evaluate_question() from app_06_evaluation.py, so the numbers match the page.
+    This reuses evaluate_question() from minirag/evaluation/judge.py (page 06 runs the same code),
+    so the numbers match the page.
     It needs a running LLM (Ollama by default) and takes about two LLM calls per question.
     """
-    import app_06_evaluation as page06
+    from minirag.evaluation import judge as page06
 
     provider = args.provider or step01.LLM_PROVIDER
     model = args.model or (step01.OLLAMA_MODEL if provider == "ollama" else step01.CLAUDE_MODEL)
@@ -494,7 +494,8 @@ def run_agentic(args, golden, store, bm25, reranker, result: dict) -> dict:
 
     The result file is rewritten after every question (result["agentic"] is filled as we go),
     so a stopped run can go on with --resume FILE."""
-    import app_07_agentic as page07
+    from minirag.agents import graph as page07
+    from minirag.evaluation.agentic import evaluate_agentic
 
     provider = args.provider or step01.LLM_PROVIDER
     model = args.model or (step01.OLLAMA_MODEL if provider == "ollama" else step01.CLAUDE_MODEL)
@@ -528,7 +529,7 @@ def run_agentic(args, golden, store, bm25, reranker, result: dict) -> dict:
         row = None
         for attempt in range(3):  # e.g. Ollama "token repeat limit reached" inside generate or the judge
             try:
-                row = page07.evaluate_agentic(graph, graded, setup, judge_model)
+                row = evaluate_agentic(graph, graded, setup, judge_model)
                 break
             except Exception as error:
                 if "repeat limit" not in str(error):

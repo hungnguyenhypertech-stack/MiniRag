@@ -76,68 +76,14 @@ def cached_bm25(strategy: str, scope: str, size: int, overlap: int, fixed_size: 
 
 # --- Fusion, từng bước một ------------------------------------------------------
 
-def fuse_with_details(vector_results, bm25_results, rrf_k: int) -> list[dict]:
-    """Reciprocal Rank Fusion, giữ lại mọi con số để trang có thể hiển thị.
-
-    Chunk có mặt trong danh sách nào thì nhận 1 / (rrf_k + hạng) điểm từ danh sách đó.
-    Kết quả giống rag_lib.reciprocal_rank_fusion, chỉ khác là hàm kia chỉ trả về các chunk.
-    """
-    rows = {}  # nội dung chunk -> một dòng gồm các hạng và điểm của nó
-    for method, results in (("vector", vector_results), ("bm25", bm25_results)):
-        for rank, (doc, score) in enumerate(results, start=1):
-            # setdefault: lấy dòng của chunk này, hoặc tạo mới ở lần đầu gặp.
-            row = rows.setdefault(doc.page_content, {
-                "doc": doc,
-                "vector rank": None, "vector score": None, "vector points": 0.0,
-                "bm25 rank": None, "bm25 score": None, "bm25 points": 0.0,
-            })
-            row[f"{method} rank"] = rank
-            row[f"{method} score"] = score
-            row[f"{method} points"] = 1.0 / (rrf_k + rank)
-    for row in rows.values():
-        row["rrf"] = row["vector points"] + row["bm25 points"]
-    # sorted(..., reverse=True): tổng điểm cao nhất đứng đầu.
-    return sorted(rows.values(), key=lambda row: row["rrf"], reverse=True)
-
-
-def fused_units(fused: list[dict], chunks) -> list[dict]:
-    """Chiến lược F (parent-child): đổi mỗi dòng chunk con thành chunk cha của nó, bỏ chunk cha
-    trùng, giữ các con số (hạng, điểm RRF) của chunk con xếp cao nhất. Chiến lược khác thì
-    trả về nguyên danh sách."""
-    if not rag_lib.is_parent_child(chunks):
-        return fused
-    out, seen = [], set()
-    for row in fused:
-        parent_id = row["doc"].metadata.get("parent_id")
-        if parent_id in seen:
-            continue
-        seen.add(parent_id)
-        out.append(dict(row, doc=rag_lib.parent_of(row["doc"])))
-    return out
-
-
-def has_expected(doc, expected: str) -> bool:
-    return bool(expected) and expected.lower() in doc.page_content.lower()
-
-
-def first_rank(docs, expected: str):
-    """Vị trí (1, 2, ...) của chunk đầu tiên có chứa đoạn chữ cần có, hoặc None."""
-    for rank, doc in enumerate(docs, start=1):
-        if has_expected(doc, expected):
-            return rank
-    return None
-
-
-def short(doc, length: int = 60) -> str:
-    """Một dòng để gọi tên chunk trong bảng: tên file + mục (hoặc phần đầu đoạn văn)."""
-    file_name = doc.metadata["source"].split("/")[-1]
-    # Chunk theo tiêu đề (chiến lược C) biết mình thuộc mục nào; các chiến lược khác thì không.
-    section = doc.metadata.get("section")
-    if section:
-        where = section.split(" > ")[-1]  # chỉ lấy tiêu đề sâu nhất, ví dụ "Phân kỳ KL"
-    else:
-        where = " ".join(doc.page_content.split())[:length]
-    return f"{file_name} › {where}"
+# Phần không có giao diện đã chuyển vào package minirag/ (lõi dùng chung với API và eval_cli).
+from minirag.retrieval.pipeline import (  # noqa: F401  (các trang khác import lại từ file này)
+    fuse_with_details,
+    fused_units,
+    has_expected,
+    first_rank,
+    short,
+)
 
 
 def show_results(title: str, rows: list[tuple], expected: str, score_label: str):
