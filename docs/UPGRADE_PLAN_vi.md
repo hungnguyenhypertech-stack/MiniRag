@@ -231,6 +231,8 @@ Lưu thư mục chương (ví dụ `chapter 04 - statistics`) vào payload của
 
 ## Cấp 7. Chat nhiều lượt (M đến L, 3 đến 5 ngày)
 
+> **Trạng thái (17/12/2026): đã làm cùng redesign, trên branch `redesign`.** Câu hỏi tiếp theo được viết lại thành câu đứng độc lập trước khi chạy graph (graph cấp 6 giữ nguyên); chat nhiều lượt có trên màn Hỏi đáp của app mới thay vì trang Streamlit 11. Trên 8 câu nhiều lượt, recall@5 tăng từ 0,50 (tìm y nguyên) lên 1,00, bằng câu do người viết. Phần mang nguồn của lượt trước chưa làm. Chi tiết trong [labs/07-multiturn.md](labs/07-multiturn.md).
+
 **Vấn đề.** MiniRag hiện chỉ trả lời từng câu riêng lẻ. Enterprise RAG có lịch sử chat nhưng lại đem câu hỏi tiếp ("còn Q4 thì sao?") đi tìm y nguyên, nên gần như không tìm được gì.
 
 **Việc cần làm.** Tạo trang mới `app_11_conversation.py` và thêm vào dict `PAGES` trong `app.py`.

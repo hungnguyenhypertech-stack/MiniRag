@@ -28,11 +28,11 @@ type Compare = {
 type Job = { job_id: string; status: string; progress: [number, number] | null; eval_run_id: string | null; log: string[]; elapsed_s: number };
 
 const COLS: [string, string, (v: number) => string][] = [
-  ["recall@5", "recall@5", (v) => num(v)], ["mrr", "MRR", (v) => num(v)], ["ndcg@10", "nDCG@10", (v) => num(v)],
+  ["recall@5", "recall@5", (v) => num(v)], ["raw.recall@5", "recall@5 câu gốc", (v) => num(v)], ["mrr", "MRR", (v) => num(v)], ["ndcg@10", "nDCG@10", (v) => num(v)],
   ["refused.not_in_docs", "Từ chối đúng", pct], ["refused.answerable", "Từ chối sai", pct],
   ["faithfulness", "Faithfulness", (v) => num(v, 2)], ["selective_accuracy", "Selective acc.", pct], ["coverage", "Coverage", pct],
 ];
-const MODE: Record<string, string> = { retrieval: "Retrieval", answers: "Trả lời + judge", agentic: "Agent" };
+const MODE: Record<string, string> = { retrieval: "Retrieval", answers: "Trả lời + judge", agentic: "Agent", multiturn: "Nhiều lượt" };
 const short = (v: number | null | undefined, unit: string) => (v == null ? "–" : unit === "s" ? (v / 1000).toFixed(1).replace(".", ",") : unit === "%" ? Math.round(v * 100) + "%" : String(v));
 
 export function Eval() {
@@ -54,10 +54,12 @@ export function Eval() {
     getJSON<Compare>(`/api/eval/compare?a=${a.eval_run_id}&b=${b.eval_run_id}`).then(setCmp).catch(() => {});
   }, [pick]);
 
-  async function start(kind: "retrieval" | "agentic") {
-    const j = await postJSON<Job>("/api/eval/runs", { mode: kind, label: kind === "retrieval" ? "studio-retrieval" : "studio-agentic" });
+  async function start(kind: "retrieval" | "agentic" | "multiturn") {
+    const j = kind === "multiturn"
+      ? await postJSON<Job>("/api/eval/multiturn", {})
+      : await postJSON<Job>("/api/eval/runs", { mode: kind, label: kind === "retrieval" ? "studio-retrieval" : "studio-agentic" });
     setJob(j);
-    toast(kind === "retrieval" ? "Đã bắt đầu eval retrieval (khoảng 1 phút)" : "Đã bắt đầu eval agent (khá lâu với gemma4)");
+    toast(kind === "retrieval" ? "Đã bắt đầu eval retrieval (khoảng 1 phút)" : kind === "multiturn" ? "Đã bắt đầu eval nhiều lượt (8 câu)" : "Đã bắt đầu eval agent (khá lâu với gemma4)");
   }
   useEffect(() => { if (params.get("start") === "retrieval") { setParams({}); start("retrieval"); } }, []);
   useEffect(() => {
@@ -121,10 +123,11 @@ export function Eval() {
         <div className="eval-head">
           <h2>Golden set</h2>
           <div className="seg" role="group" aria-label="Loại eval">
-            {["all", "retrieval", "answers", "agentic"].map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === "all" ? "Tất cả" : MODE[m]}</button>)}
+            {["all", "retrieval", "answers", "agentic", "multiturn"].map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === "all" ? "Tất cả" : MODE[m]}</button>)}
           </div>
           <span className="grow" />
           <button className="btn" type="button" disabled={job?.status === "running"} onClick={() => start("retrieval")}>Chạy eval retrieval</button>
+          <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("multiturn")}>Chạy eval nhiều lượt</button>
           <button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={() => start("agentic")}>Chạy eval agent (bộ l6)</button>
         </div>
         {job ? (

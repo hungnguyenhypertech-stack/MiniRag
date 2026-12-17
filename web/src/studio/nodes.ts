@@ -1,5 +1,6 @@
 // How the Studio names the nodes of the level-6 graph (the graph itself is unchanged).
 export const NODE_LABELS: Record<string, string> = {
+  condense: "Viết lại theo lịch sử chat",
   route: "Router chọn đường",
   answer_direct: "Trả lời thẳng",
   hyde: "HyDE: viết đoạn văn giả định",

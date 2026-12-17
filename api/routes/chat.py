@@ -8,8 +8,8 @@ three things at once (stream_mode = values + updates + messages):
   * values    -> the full state after each node, kept to save the run at the end
 The run is then saved in var/minirag.db and the last event "final" carries its run_id.
 
-Events, in order: "run" (ids), "status" (loading models, only the first time), "step"/"token"
-(many), then "final" or "error".
+Events, in order: "run" (ids), "status" (loading models, rewriting), "rewrite" (from the second turn:
+the follow-up rewritten as a standalone question, level 7), "step"/"token" (many), then "final" or "error".
 """
 
 import asyncio
@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from api.serialize import source_of, step_event
 from minirag import engine, runstore
+from minirag.conversation import condense
 from minirag.agents.graph import recursion_limit
 
 router = APIRouter(tags=["chat"])
@@ -51,6 +52,8 @@ def _run_graph(req: ChatRequest, emit) -> None:
     emit("run", {"run_id": run_id, "conversation_id": conversation_id, "turn": turn, "profile": name,
                  "settings": settings})
     final, first_token_ms, seen = {}, None, 0
+    pre: list[dict] = []  # steps that run before the graph (level 7 rewrite), kept in the run log
+    standalone = None
     start = time.perf_counter()
     try:
         with _run_lock:
@@ -58,7 +61,26 @@ def _run_graph(req: ChatRequest, emit) -> None:
                 emit("status", {"text": "Đang nạp embedding, vector store và reranker (chỉ lần đầu)..."})
             graph, setup = engine.agent(profile)
             start = time.perf_counter()
-            inputs = {"question": req.question, "retries": 0, "trace": []}
+            question = req.question
+            if turn > 1:  # level 7: rewrite the follow-up with the history, then run the graph unchanged
+                history = [dict(r) for r in conn.execute(
+                    "SELECT question, answer FROM runs WHERE conversation_id = ? AND status = 'ok' ORDER BY turn",
+                    (conversation_id,))]
+                emit("status", {"text": "Đang viết lại câu hỏi theo lịch sử chat..."})
+                t0 = time.perf_counter()
+                rewrite = condense(history, req.question, setup["provider"], setup["model"])
+                question = rewrite["standalone"]
+                standalone = question if rewrite["rewritten"] else None
+                entry = {"node": "condense", "seconds": time.perf_counter() - t0,
+                         "summary": f"Câu hỏi đứng độc lập: `{question}`" if rewrite["rewritten"]
+                         else "Câu hỏi đã đứng độc lập, giữ nguyên.",
+                         "decision": "→ route", "llm": [rewrite["llm"]] if rewrite["llm"] else [], "table": None}
+                pre.append(entry)
+                emit("rewrite", {"standalone": question, "rewritten": rewrite["rewritten"],
+                                 "same_topic": rewrite["same_topic"]})
+                emit("step", step_event(seen, entry))
+                seen += 1
+            inputs = {"question": question, "retries": 0, "trace": []}
             config = {"recursion_limit": recursion_limit(setup["max_retries"])}
             for mode, chunk in graph.stream(inputs, config=config, stream_mode=["values", "updates", "messages"]):
                 if mode == "values":
@@ -77,20 +99,21 @@ def _run_graph(req: ChatRequest, emit) -> None:
                             first_token_ms = (time.perf_counter() - start) * 1000
                         emit("token", {"node": node, "text": text})
         total_ms = (time.perf_counter() - start) * 1000
-        runstore.record_agent_run(final, source="studio", config=settings, profile=name, question=req.question,
-                                  conversation_id=conversation_id, turn=turn, total_ms=total_ms,
-                                  first_token_ms=first_token_ms, run_id=run_id)
+        logged = {**final, "trace": pre + list(final.get("trace", []))}
+        runstore.record_agent_run(logged, source="studio", config=settings, profile=name, question=req.question,
+                                  standalone_question=standalone, conversation_id=conversation_id, turn=turn,
+                                  total_ms=total_ms, first_token_ms=first_token_ms, run_id=run_id)
         emit("final", {"run_id": run_id, "conversation_id": conversation_id, "answer": final.get("answer", ""),
                        "route": final.get("route"), "grounded": final.get("grounded"),
                        "sufficient": final.get("sufficient"), "retries": final.get("retries", 0),
                        "sources": [source_of(doc, n) for n, doc in enumerate(final.get("relevant", []), start=1)],
                        "total_ms": round(total_ms), "first_token_ms": round(first_token_ms) if first_token_ms else None,
-                       "steps": seen})
+                       "standalone_question": standalone, "steps": seen})
     except Exception as error:
         total_ms = (time.perf_counter() - start) * 1000
         message = f"{type(error).__name__}: {error}"
         try:
-            runstore.record_agent_run(final or {"trace": []}, source="studio", config=settings, profile=name,
+            runstore.record_agent_run({**(final or {}), "trace": pre + list((final or {}).get("trace", []))}, source="studio", config=settings, profile=name,
                                       question=req.question, conversation_id=conversation_id, turn=turn,
                                       total_ms=total_ms, status="error", error=message[:2000], run_id=run_id)
         except Exception:

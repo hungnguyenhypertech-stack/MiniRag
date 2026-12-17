@@ -25,6 +25,7 @@ type Turn = {
   startedAt: number;
   runId?: string;
   rating?: number;
+  standalone?: string;
   controller?: AbortController;
 };
 
@@ -128,7 +129,7 @@ export function Chat() {
       {turns.length === 0 ? (
         <div className="chat-hero">
           <PromptBox variant="hero" examples={examples} chips={CHIPS} busy={busy} onSend={ask} meta={meta} />
-          <p className="chat-note muted">Mỗi câu hỏi đi qua graph LangGraph của cấp 6: Router, viết lại câu hỏi, tìm hybrid và rerank, Grader, viết câu trả lời, rồi kiểm tra bám nguồn. Mọi bước được ghi vào nhật ký chạy.</p>
+          <p className="chat-note muted">Mỗi câu hỏi đi qua graph LangGraph của cấp 6: Router, viết lại câu hỏi, tìm hybrid và rerank, Grader, viết câu trả lời, rồi kiểm tra bám nguồn. Từ câu thứ hai, câu hỏi tiếp theo được viết lại thành câu đứng độc lập dựa trên lịch sử chat (cấp 7), nên bạn hỏi kiểu "còn nó thì sao?" được. Mọi bước được ghi vào nhật ký chạy.</p>
         </div>
       ) : (
         <>
@@ -141,7 +142,7 @@ export function Chat() {
                   {t.runId && !t.running ? <Link className="chat-log" to={`/studio/runs/${t.runId}`}>Xem log chi tiết của run này →</Link> : null}
                 </div>
                 <div className="chat-answer">
-                  <AnswerTurn question={t.question} streamText={t.tokens} generating={t.running} done={!!t.final}
+                  <AnswerTurn question={t.question} standalone={t.standalone} streamText={t.tokens} generating={t.running} done={!!t.final}
                     error={t.error}
                     onStop={() => t.controller?.abort()}
                     onRegenerate={busy ? undefined : () => ask(t.question)}

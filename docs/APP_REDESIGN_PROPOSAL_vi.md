@@ -303,6 +303,8 @@ Job dài (eval run, ingest) chạy trong một worker nền của chính FastAPI
 
 ## 10. Lộ trình
 
+> **Trạng thái (17/12/2026), branch `redesign`:** giai đoạn 0 đến 7 đã xong (commit `ab889a4` đến giai đoạn 6–7). Còn giai đoạn 8: chuyển 10 bài học sang React; trong lúc chờ, khu Learn mở trang Streamlit tương ứng.
+
 Công sức ước lượng như UPGRADE_PLAN: **S** khoảng một buổi, **M** một đến hai ngày, **L** khoảng một tuần. Mỗi giai đoạn là một commit riêng.
 
 | Giai đoạn | Việc | Công sức | Xong khi |

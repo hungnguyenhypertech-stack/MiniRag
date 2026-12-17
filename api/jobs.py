@@ -74,3 +74,33 @@ def get(job_id: str) -> dict | None:
 
 def all_jobs() -> list[dict]:
     return [public(j) for j in sorted(_jobs.values(), key=lambda j: -j["started"])]
+
+
+def start_thread(kind: str, label: str, target) -> dict:
+    """A job that runs inside the API process (it shares the loaded models and the Qdrant client,
+    which matters in Qdrant local mode where only one process may open qdrant_local/).
+    target(progress) gets a function that appends a log line and returns the eval_run_id."""
+    job_id = uuid.uuid4().hex[:12]
+    job = {"job_id": job_id, "kind": kind, "label": label, "args": [], "status": "running",
+           "started": time.time(), "finished": None, "lines": deque(maxlen=400), "eval_run_id": None,
+           "returncode": None, "progress": None}
+    with _lock:
+        _jobs[job_id] = job
+
+    def progress(line: str) -> None:
+        job["lines"].append(line)
+        step = re.match(r"\s*\[(\d+)/(\d+)\]", line)
+        if step:
+            job["progress"] = [int(step.group(1)), int(step.group(2))]
+
+    def run():
+        try:
+            job["eval_run_id"] = target(progress)
+            job["status"] = "done"
+        except Exception as error:  # shown in the Studio, the API keeps running
+            job["lines"].append(f"{type(error).__name__}: {error}")
+            job["status"] = "failed"
+        job["finished"] = time.time()
+
+    threading.Thread(target=run, daemon=True, name=f"job-{job_id}").start()
+    return public(job)

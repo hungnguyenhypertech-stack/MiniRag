@@ -1,0 +1,32 @@
+.info{display:flex;flex-direction:column;gap:16px}
+.info-sub{font-size:12.5px;line-height:1.6;max-width:820px;margin:0}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.info-card{padding:16px 18px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.info-card header{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.info-card header b{font-size:15px;margin-right:4px}
+.info-card p{margin:0;line-height:1.55}
+.info-card dl{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0}
+.info-card dt{font-size:11px;color:var(--ux-ink-3);font-weight:700}
+.info-card dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.info-card details{border-radius:10px;background:var(--ux-surface-2);padding:8px 10px}
+.info-card summary{cursor:pointer;font-weight:700;font-size:12px}
+.info-card pre{white-space:pre-wrap;font-family:var(--app-mono);font-size:11px;max-height:260px;overflow:auto;margin:8px 0 0}
+.info-edges{margin:6px 0 0;padding-left:18px;line-height:1.8}
+.kb{display:grid;grid-template-columns:300px 1fr;gap:14px;align-items:start}
+.kb-list{padding:12px;max-height:70vh;overflow:auto}
+.kb-list h4{margin:10px 6px 6px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ux-ink-3)}
+.kb-list button{display:flex;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:none;color:var(--ux-ink-2);font-size:12.5px;text-align:left;cursor:pointer;transition:background .2s}
+.kb-list button:hover{background:var(--ux-surface-2)}
+.kb-list button[aria-pressed="true"]{background:var(--ux-accent-soft);color:var(--ux-ink)}
+.kb-list small{color:var(--ux-ink-3);white-space:nowrap}
+.kb-chunks{padding:16px;max-height:70vh;overflow:auto}
+.kb-chunks article{padding:10px 0;border-bottom:1px solid var(--ux-line);font-size:13px}
+.kb-chunks p{margin:6px 0 0;white-space:pre-wrap;line-height:1.55}
+.health{display:flex;flex-direction:column;gap:10px}
+.health-row{display:grid;grid-template-columns:14px 130px 1fr auto;align-items:center;gap:12px;padding:14px 18px;font-size:13px}
+.health-dot{width:10px;height:10px;border-radius:50%}
+.health-dot.ok{background:var(--ux-mint);box-shadow:0 0 0 0 var(--ux-mint);animation:health-pulse 2s ease-out infinite}
+.health-dot.bad{background:var(--ux-danger)}
+@keyframes health-pulse{70%{box-shadow:0 0 0 7px transparent}}
+@media (prefers-reduced-motion:reduce){.health-dot.ok{animation:none}}
+@media (max-width:760px){.kb{grid-template-columns:1fr}.health-row{grid-template-columns:14px 1fr}}

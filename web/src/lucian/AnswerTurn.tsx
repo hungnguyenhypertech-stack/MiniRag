@@ -22,8 +22,9 @@ function StreamedWords({ text, streaming }: { text: string; streaming: boolean }
   );
 }
 
-export function AnswerTurn({ question, streamText, generating, done, error, children, onStop, onRegenerate, extra }: {
+export function AnswerTurn({ question, standalone, streamText, generating, done, error, children, onStop, onRegenerate, extra }: {
   question: string;
+  standalone?: string; // level 7: how the agent understood a follow-up
   streamText: string;
   generating: boolean;
   done: boolean;
@@ -37,6 +38,7 @@ export function AnswerTurn({ question, streamText, generating, done, error, chil
     <div className={"ux u086" + (generating ? " is-gen" : "")}>
       <div className="u086-log" aria-live="polite">
         <div className="u086-q">{question}</div>
+        {standalone ? <div className="u086-sq">Agent hiểu câu hỏi là: <b>{standalone}</b></div> : null}
         <div className="u086-a">
           <span className="u086-av" aria-hidden="true"></span>
           <div className="u086-body">

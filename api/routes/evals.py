@@ -22,7 +22,7 @@ from minirag.common import PROJECT_DIR, load_golden_set
 router = APIRouter(tags=["evaluation"])
 
 GOLDEN = PROJECT_DIR / "golden_set_all_vi.json"
-HEADLINE = ["recall@5", "mrr", "ndcg@10", "hit@k", "refused.not_in_docs", "refused.answerable", "faithfulness",
+HEADLINE = ["raw.recall@5", "recall@5", "mrr", "ndcg@10", "hit@k", "refused.not_in_docs", "refused.answerable", "faithfulness",
             "relevance", "coverage", "selective_accuracy", "correct_rate", "llm_calls", "graph_s", "total_s"]
 # Metrics where a smaller number is better (for the colour of a delta).
 LOWER_IS_BETTER = {"refused.answerable", "llm_calls", "graph_s", "total_s", "hybrid_ms", "rerank_ms", "peak_rss_mb",
@@ -143,6 +143,14 @@ def start_eval(req: EvalRequest):
     if req.reranker:
         args += ["--reranker", req.reranker]
     return jobs.start("eval", args, req.label)
+
+
+@router.post("/eval/multiturn")
+def start_multiturn(profile: str | None = None):
+    """Level 7: recall@5 of follow-up questions as typed, rewritten with the history, and the reference."""
+    from minirag.evaluation import multiturn
+
+    return jobs.start_thread("multiturn", "multiturn", lambda progress: multiturn.run(profile, progress=progress))
 
 
 @router.get("/jobs")

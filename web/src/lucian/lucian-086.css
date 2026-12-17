@@ -47,3 +47,4 @@
 .u086-body code{font-family:var(--app-mono);font-size:12.5px;padding:1px 5px;border-radius:5px;background:var(--ux-surface-2)}
 .u086-row{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
 .u086-err{margin:6px 0 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--ux-danger) 12%,transparent);color:var(--ux-danger);font-size:13px;font-weight:600}
+.u086-sq{align-self:flex-end;max-width:min(80%,560px);margin-top:-6px;font-size:12px;color:var(--ux-ink-3);text-align:right;animation:u086-pop .45s var(--ux-spring)}.u086-sq b{color:var(--ux-ink-2);font-weight:700}
