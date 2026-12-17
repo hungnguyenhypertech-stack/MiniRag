@@ -312,7 +312,8 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 |---|---|
 | `No matching distribution found for anthropic>=...` | Your Python is too old (often macOS's built-in 3.9). Recreate `.venv` with Python 3.12 or newer. |
 | `SyntaxError: f-string expression part cannot include a backslash` | Python older than 3.12. Recreate `.venv` with Python 3.12 or newer. |
-| `ModuleNotFoundError` | Activate `.venv` and run `pip install -r requirements.txt` again. |
+| `ModuleNotFoundError` | Run `./deps.sh` (the start scripts also run it). It installs `requirements.txt` into `.venv`, with `uv` if you have it, else `python -m pip`. |
+| `zsh: command not found: pip` | `pip` is not on your PATH (a `.venv` made by `uv` has no `pip`). Use `./deps.sh`, or `uv pip install --python .venv/bin/python -r requirements.txt`. |
 | `Connection refused` to `localhost:11434` | Ollama isn't running. Start the Ollama app or run `ollama serve`. |
 | `model "gemma4" not found` | Run `ollama pull gemma4`, or set `OLLAMA_MODEL` to a name from `ollama list`. |
 | Authentication error from Anthropic | Check that `.env` sits in the project folder and contains `ANTHROPIC_API_KEY=...`. |

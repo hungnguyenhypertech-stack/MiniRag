@@ -14,6 +14,7 @@ for port in "$API_PORT" "$WEB_PORT"; do
     exit 1
   fi
 done
+./deps.sh
 if [ ! -d web/node_modules ]; then (cd web && npm install --no-audit --no-fund); fi
 export MINIRAG_API="http://localhost:$API_PORT"   # where the web app's dev proxy sends /api
 trap 'kill 0' EXIT INT TERM
