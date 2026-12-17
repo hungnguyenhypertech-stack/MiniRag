@@ -13,6 +13,10 @@ sentence-transformers>=6.0
 
 # Keyword search for hybrid retrieval
 rank-bm25>=0.2.2
+# Optional: Vietnamese word segmenters for the keyword side (eval_cli --tokenizer pyvi|underthesea,
+# docs/labs/05-hybrid-qdrant.md). Only imported when one of those tokenizers is chosen.
+pyvi>=0.1.1
+underthesea>=9.0
 
 # Loads ANTHROPIC_API_KEY from a .env file
 python-dotenv>=1.0
@@ -21,7 +25,8 @@ python-dotenv>=1.0
 langchain-ollama>=1.0
 
 # Vector DB Qdrant (chạy bằng Docker, xem vector_db.py), để không phải embed lại mỗi lần chạy app
-qdrant-client>=1.12
+# 1.17+: sparse vectors with IDF and weighted RRF in the Query API (level 5, vector_db.QdrantHybridStore)
+qdrant-client>=1.17
 
 # Web UI (app.py). Streamlit also brings pandas, altair, numpy and Pillow used by the pages.
 streamlit>=1.40

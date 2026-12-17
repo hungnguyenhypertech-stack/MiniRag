@@ -27,6 +27,21 @@ With --strategy F the children are searched, every child is swapped for its pare
 duplicates are dropped BEFORE the reranker, so every score (and the evidence check) is
 read from the parents: the text that would go into the prompt.
 
+Level 5 options (docs/labs/05-hybrid-qdrant.md):
+
+    python eval_cli.py --retrieval-only --hybrid-backend qdrant          # sparse vectors + RRF in Qdrant
+    python eval_cli.py --retrieval-only --hybrid-backend qdrant --rrf-weights 0.7,0.3
+    python eval_cli.py --retrieval-only --tokenizer pyvi                 # keyword side: word segmentation
+    python eval_cli.py --retrieval-only --hybrid-backend qdrant --chapter "chapter 04 - statistics"
+
+--hybrid-backend python (default) runs BM25 in memory (rank_bm25) and fuses in Python, like
+page 03. qdrant sends one Query API call: a dense prefetch and a sparse prefetch fused by RRF
+inside Qdrant (vector_db.QdrantHybridStore). --rrf-weights is "dense,sparse" for both backends;
+--tokenizer applies to both (BM25 in Python, sparse vectors in Qdrant). With strategy F the
+children are what gets indexed in Qdrant, exactly as with the Python backend. --chapter only
+searches one chapter (Qdrant filter inside the query; qdrant backend only), so questions about
+other chapters will miss: use it to check the filter, not to compare scores.
+
 Each run is saved as eval_runs/cli_<time>.json. --compare latest prints the new run
 next to the previous one, and the script exits with code 1 when recall@5 drops
 (or, in full mode, faithfulness drops by more than 0.02).
@@ -197,10 +212,26 @@ def run(args) -> dict:
     embed_weights = weights_mb(getattr(embeddings, "_client", None))
     store, index_info = build_store(chunks, embeddings, args.embedding, args.fresh_embed)
     memory["after_index_mb"] = rss_mb()
-    bm25 = rag_lib.BM25Index(chunks)
+    start = time.perf_counter()
+    tokenizer = rag_lib.make_tokenizer(args.tokenizer)
+    bm25 = rag_lib.BM25Index(chunks, tokenizer) if args.hybrid_backend == "python" else None
+    hybrid_store = None
+    if args.hybrid_backend == "qdrant":
+        import vector_db
+
+        hybrid_store = vector_db.get_or_build_hybrid_store(chunks, embeddings, args.embedding, args.tokenizer,
+                                                           args.sparse_values, label="eval_cli")
+        if hybrid_store.info.get("fallback"):
+            print(f"  ! {hybrid_store.info['fallback']}")
+    keyword_index_s = time.perf_counter() - start
     print(f"Embedding {args.embedding}: model loaded in {load_embed_s:.1f} s, index "
           f"{index_info['status']} in {index_info['seconds']:.1f} s "
           f"({index_info['new_embeddings']} chunks embedded, store: {index_info['where']}).")
+    if hybrid_store:
+        print(f"Qdrant hybrid store {hybrid_store.name}: {hybrid_store.info['status']} in "
+              f"{keyword_index_s:.1f} s (tokenizer {args.tokenizer}, sparse values {args.sparse_values}).")
+    else:
+        print(f"BM25 in memory: built in {keyword_index_s:.1f} s (tokenizer {args.tokenizer}).")
 
     reranker = None
     load_rerank_s = 0.0
@@ -216,16 +247,28 @@ def run(args) -> dict:
     # Retrieve every question once; every metric is read from these ranked lists.
     ranked, per_q = {}, []
     hybrid_ms, rerank_ms = [], []
+    fusion_where = set()  # qdrant backend: did RRF run inside Qdrant or on the client?
     for item in golden:
         q = item["question"]
         start = time.perf_counter()
-        if args.search == "vector":
+        if hybrid_store is not None:  # level 5: everything in Qdrant
+            if args.search == "vector":
+                hits = hybrid_store.dense_search(q, k=first_k, chapter=args.chapter)
+            elif args.search == "bm25":
+                hits = hybrid_store.sparse_search(q, k=first_k, chapter=args.chapter)
+            else:
+                hits = hybrid_store.hybrid_search(q, k=first_k, candidates=first_k, rrf_k=args.rrf_k,
+                                                  weights=args.rrf_weights, chapter=args.chapter)
+                fusion_where.add(hybrid_store.last_fusion)
+            fused = [doc for doc, _ in hits]
+        elif args.search == "vector":
             fused = store.similarity_search(q, k=first_k)
         elif args.search == "bm25":
             fused = bm25.search(q, k=first_k)
         else:
             fused = rag_lib.reciprocal_rank_fusion(
-                [store.similarity_search(q, k=first_k), bm25.search(q, k=first_k)], k=args.rrf_k)
+                [store.similarity_search(q, k=first_k), bm25.search(q, k=first_k)], k=args.rrf_k,
+                weights=args.rrf_weights)
         # Strategy F: child -> parent, duplicates dropped. Other strategies pass through.
         fused = rag_lib.to_parents(fused)[:args.candidates]
         hybrid_ms.append((time.perf_counter() - start) * 1000)
@@ -293,6 +336,11 @@ def run(args) -> dict:
                    "header": args.header if args.strategy == "F" else None,
                    "mmr": args.mmr, "neighbours": args.neighbours,
                    "embedding": args.embedding, "search": args.search, "reranker": args.reranker,
+                   "hybrid_backend": args.hybrid_backend, "rrf_weights": args.rrf_weights,
+                   "tokenizer": args.tokenizer,
+                   "sparse_values": args.sparse_values if args.hybrid_backend == "qdrant" else None,
+                   "chapter": args.chapter, "fusion": sorted(fusion_where) or None,
+                   "hybrid_collection": hybrid_store.name if hybrid_store else None,
                    "k": args.k,
                    "candidates": args.candidates, "rrf_k": args.rrf_k,
                    "threshold": args.threshold, "floor": args.floor,
@@ -314,6 +362,7 @@ def run(args) -> dict:
                    "chunks_embedded": index_info["new_embeddings"],
                    "embed_ms_per_chunk": round(index_info["seconds"] * 1000 / index_info["new_embeddings"], 1)
                    if index_info["new_embeddings"] else None,
+                   "keyword_index_s": round(keyword_index_s, 2),
                    "load_reranker_s": round(load_rerank_s, 2),
                    "hybrid_ms_avg": round(statistics.mean(hybrid_ms), 1) if hybrid_ms else None,
                    "rerank_ms_avg": round(statistics.mean(rerank_ms), 1) if rerank_ms else None},
@@ -323,6 +372,10 @@ def run(args) -> dict:
     }
 
     if not args.retrieval_only:
+        if hybrid_store is not None:
+            print("  ! Full mode answers with the Python hybrid (page 06 code); "
+                  "--hybrid-backend qdrant only changes the retrieval scores.")
+            bm25 = rag_lib.BM25Index(chunks, tokenizer)
         result["answers"] = run_answers(args, golden, store, bm25, reranker)
 
     memory["end_mb"] = rss_mb()
@@ -462,6 +515,14 @@ def describe_pipeline(c: dict) -> str:
         text += f" | MMR {c['mmr']}"
     if c.get("neighbours"):
         text += " | neighbours"
+    if c.get("hybrid_backend", "python") != "python":
+        text += f" | qdrant hybrid ({c.get('sparse_values')})"
+    if c.get("rrf_weights"):
+        text += " | RRF weights " + "/".join(f"{w:g}" for w in c["rrf_weights"])
+    if c.get("tokenizer", "bigram") != "bigram":
+        text += f" | tokenizer {c['tokenizer']}"
+    if c.get("chapter"):
+        text += f" | chapter {c['chapter']}"
     return text
 
 
@@ -576,6 +637,17 @@ def parse_args(argv=None):
     p.add_argument("--k", type=int, default=4, help="chunks sent to the LLM")
     p.add_argument("--candidates", type=int, default=20, help="hybrid candidates passed to the reranker")
     p.add_argument("--rrf-k", type=int, default=60)
+    p.add_argument("--hybrid-backend", default="python", choices=["python", "qdrant"],
+                   help="python: BM25 in memory + RRF in Python (page 03); "
+                        "qdrant: sparse vectors + RRF inside Qdrant (level 5)")
+    p.add_argument("--rrf-weights", default="none",
+                   help="weighted RRF as 'dense,sparse', e.g. 0.7,0.3 ('none' = plain RRF)")
+    p.add_argument("--tokenizer", default=rag_lib.DEFAULT_TOKENIZER, choices=rag_lib.TOKENIZERS,
+                   help="keyword tokenizer: bigram (default), syllable, pyvi, underthesea, *-words")
+    p.add_argument("--sparse-values", default="bm25", choices=["count", "bm25"],
+                   help="qdrant backend: sparse value = BM25 term weight (default) or raw term count")
+    p.add_argument("--chapter", default="",
+                   help="qdrant backend: search one chapter only, e.g. 'chapter 04 - statistics'")
     p.add_argument("--strategy", default="C", choices=["A", "B", "C", "F"],
                    help="chunking: A fixed, B recursive, C heading-aware (default), F parent-child")
     p.add_argument("--size", type=int, default=800, help="chunk size for B and C (characters)")
@@ -603,6 +675,15 @@ def parse_args(argv=None):
 
     args.reranker = None if args.reranker.lower() == "none" else args.reranker
     args.mmr = None if str(args.mmr).lower() == "none" else float(args.mmr)
+    if str(args.rrf_weights).lower() in ("none", ""):
+        args.rrf_weights = None
+    else:
+        args.rrf_weights = [float(w) for w in args.rrf_weights.split(",")]
+        if len(args.rrf_weights) != 2:
+            p.error("--rrf-weights needs two numbers: dense,sparse")
+    args.chapter = args.chapter or None
+    if args.chapter and args.hybrid_backend != "qdrant":
+        p.error("--chapter needs --hybrid-backend qdrant (the filter runs inside the Qdrant query)")
     auto = rag_lib.RERANK_THRESHOLDS.get(args.reranker or "", (None, None))
     if not args.reranker or str(args.threshold).lower() == "none":
         args.threshold, args.floor = None, None

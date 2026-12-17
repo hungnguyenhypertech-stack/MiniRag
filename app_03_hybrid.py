@@ -10,6 +10,10 @@ Cùng ý tưởng với 03_hybrid_search.py trong terminal, nhưng bạn xem đ�
 
 Trang này không gọi LLM: chất lượng tìm kiếm đo được mà không cần tới nó.
 
+Cấp 5 (docs/labs/05-hybrid-qdrant.md) thêm bước 7: cùng phép hybrid đó nhưng chạy ngay trong
+Qdrant (sparse vector + Query API + RRF có trọng số), có thể lọc theo chương ngay trong query.
+Bản Python ở bước 3 đến 5 được giữ lại để so sánh.
+
 Code tìm kiếm nằm trong rag_lib.py (Phần 3: tokenize, BM25Index,
 reciprocal_rank_fusion). Phần chia chunk và các vector store có cache được dùng
 chung với trang 02 (app_02_chunking.py), nên index đã build ở trang đó được dùng lại ở đây.
@@ -30,6 +34,7 @@ from app_02_chunking import (
     NONE,
     STRATEGIES,
     cached_documents,
+    cached_embeddings,
     cached_store,
     category_mrr,
     filter_docs,
@@ -45,6 +50,17 @@ HYBRID_SET = "Câu hỏi phân biệt BM25 / vector (golden_set_hybrid_vi.json)"
 
 
 # --- Các hàm hỗ trợ có cache ------------------------------------------------------
+
+@st.cache_resource(show_spinner=False)
+def cached_hybrid_store(strategy: str, scope: str, size: int, overlap: int, fixed_size: int, model_name: str):
+    """Collection hybrid_... của Qdrant cho một thiết lập (cấp 5): vector dense + sparse vector + chương.
+    Dùng lại cache embedding của trang 02, nên thường không phải embed lại chunk nào."""
+    docs = filter_docs(cached_documents(), scope)
+    chunks = make_chunks(strategy, docs, size, overlap, fixed_size)
+    label = f"{strategy} | {size}/{overlap} | {scope} | hybrid"
+    return vector_db.get_or_build_hybrid_store(chunks, cached_embeddings(model_name), model_name,
+                                               rag_lib.DEFAULT_TOKENIZER, label=label)
+
 
 @st.cache_resource(show_spinner=False)
 def cached_bm25(strategy: str, scope: str, size: int, overlap: int, fixed_size: int):
@@ -136,6 +152,74 @@ def show_results(title: str, rows: list[tuple], expected: str, score_label: str)
             st.text(doc.page_content)
 
 
+ALL_CHAPTERS = "Tất cả các chương"
+# Các cặp trọng số RRF (dense, sparse) để chọn ở thanh bên. None là RRF thường.
+# Trọng số nhỏ làm danh sách đó "chỉ tin mấy hạng đầu" (xem HELP["rrf_weights"] và lab 05).
+WEIGHT_CHOICES = {"1 / 1 (RRF thường)": None, "0,7 / 0,3": [0.7, 0.3], "0,3 / 0,7": [0.3, 0.7],
+                  "1 / 0,5": [1.0, 0.5], "0,5 / 1": [0.5, 1.0]}
+
+
+def show_qdrant_hybrid(question: str, expected: str, k: int, candidates: int, rrf_k: int,
+                       weights, chapter, hybrid_store, vector_results, bm25_results):
+    """Bước 7: hybrid chạy ngay trong Qdrant, đặt cạnh bản Python cùng trọng số."""
+    with st.expander("7 · Hybrid ngay trong Qdrant: sparse vector, Query API và RRF có trọng số "
+                     "(cấp 5)", expanded=True):
+        st.markdown(
+            "Bước 3 đến 5 chạy BM25 trong bộ nhớ Python (`rank_bm25`) rồi tự gộp hai danh sách. Ở bước "
+            "này Qdrant làm cả hai việc trong **một lần gọi**:\n"
+            "1. Mỗi chunk có thêm một **sparse vector** tên `keywords`, làm từ chính hàm `tokenize()` ở "
+            "bước 3. Mỗi token (kể cả cặp từ) được băm thành một số nguyên. Giá trị là phần tần suất của "
+            "BM25 (công thức ở bước 5a), tính sẵn từ số lần token xuất hiện và độ dài chunk.\n"
+            "2. Collection bật **modifier IDF**, nên Qdrant tự đếm mỗi token nằm trong bao nhiêu chunk và "
+            "nhân IDF vào điểm, giống phần IDF của BM25.\n"
+            "3. **Query API** gửi một `prefetch` dense và một `prefetch` sparse, mỗi cái lấy "
+            f"{candidates} ứng viên, rồi gộp bằng **RRF** ngay trên Qdrant.\n"
+            "4. Nếu chọn một chương ở thanh bên, bộ lọc nằm **trong** cả hai prefetch."
+        )
+        info = hybrid_store.info
+        st.caption(f"Collection `{info['collection']}`: {vector_db.describe(info)}.")
+
+        sparse = hybrid_store.query_sparse(question)
+        id_to_token = {}
+        for token in hybrid_store.tokenizer(question):
+            id_to_token.setdefault(vector_db.token_id(token), token)
+        st.markdown(f"**Sparse vector của câu hỏi** ({len(sparse.indices)} token khác nhau). Với câu hỏi, "
+                    "giá trị là số lần token xuất hiện. Qdrant chỉ lưu các cặp (id, giá trị), không lưu chữ:")
+        st.dataframe([{"token": id_to_token.get(i, "?"), "id (băm 32 bit)": str(i), "giá trị": f"{v:g}"}
+                      for i, v in zip(sparse.indices, sparse.values)][:30], hide_index=True)
+
+        start = time.perf_counter()
+        qdrant_hits = hybrid_store.hybrid_search(question, k=max(k, 10), candidates=candidates, rrf_k=rrf_k,
+                                                 weights=weights, chapter=chapter)
+        qdrant_ms = (time.perf_counter() - start) * 1000
+        where = "ngay trong Qdrant" if hybrid_store.last_fusion == "qdrant" else "ở client (server cũ)"
+        python_fused = rag_lib.reciprocal_rank_fusion(
+            [[doc for doc, _ in vector_results], [doc for doc, _ in bm25_results]], k=rrf_k, weights=weights)
+
+        left, right = st.columns(2)
+        with left:
+            show_results(f"Qdrant ({qdrant_ms:.0f} ms, RRF gộp {where})",
+                         [(doc, f"{score:.4f}") for doc, score in qdrant_hits[:k]], expected, "RRF")
+        with right:
+            if chapter:
+                # Lọc SAU: lấy top của bản Python trên mọi chương rồi mới bỏ chunk ngoài chương.
+                after = [doc for doc in python_fused[:k]
+                         if vector_db.chapter_of(doc.metadata.get("source", "")) == chapter]
+                show_results(f"Python, lọc chương SAU khi đã có top {k}",
+                             [(doc, "-") for doc in after], expected, "RRF")
+                st.caption(f"Lọc sau chỉ còn {len(after)}/{k} chunk. Lọc trong query (cột trái) vẫn trả về "
+                           f"đủ {len(qdrant_hits[:k])} chunk của chương đã chọn.")
+            else:
+                show_results("Python (rank_bm25 + RRF trong code, cùng trọng số)",
+                             [(doc, "-") for doc in python_fused[:k]], expected, "RRF")
+        if not chapter:
+            same = [d.page_content for d, _ in qdrant_hits[:k]] == [d.page_content for d in python_fused[:k]]
+            st.caption(("Hai cột cho cùng top k. " if same else "Hai cột lệch nhau một chút. ")
+                       + "Phần dense giống hệt nhau. Phần từ khoá chỉ khác ở công thức IDF: Qdrant dùng "
+                       "ln(1 + (N − n + 0,5) / (n + 0,5)), luôn dương, còn rank_bm25 lấy sàn cho IDF âm. "
+                       "Vì vậy vài chunk có điểm sát nhau có thể đổi chỗ.")
+
+
 # --- Trang -------------------------------------------------------------------------
 
 def page_03_hybrid():
@@ -185,10 +269,19 @@ def page_03_hybrid():
         rrf_k = st.number_input("Hằng số RRF (k trong 1 / (k + hạng))", 1, 200, 60,
                                 help=HELP["rrf_k"])
         model_name = embedding_model_picker()
+        st.subheader("Hybrid trong Qdrant (bước 7)")
+        weight_label = st.selectbox("Trọng số RRF (dense / sparse)", list(WEIGHT_CHOICES),
+                                    help=HELP["rrf_weights"])
+        weights = WEIGHT_CHOICES[weight_label]
+        chapters = sorted({vector_db.chapter_of(d.metadata["source"]) for d in filter_docs(all_docs, scope)} - {""})
+        chapter_choice = st.selectbox("Chỉ tìm trong chương", [ALL_CHAPTERS] + chapters,
+                                      help=HELP["chapter_filter"])
+        chapter = None if chapter_choice == ALL_CHAPTERS else chapter_choice
         if st.button("🔄 Tải lại dữ liệu", help=HELP["reload"]):
             cached_documents.clear()
             cached_store.clear()
             cached_bm25.clear()
+            cached_hybrid_store.clear()
             st.success("Đã xoá cache. Bấm R hoặc đổi một thiết lập để nạp lại.")
 
     if overlap >= size:
@@ -441,6 +534,12 @@ def page_03_hybrid():
             st.caption(f"{len(fused)} chunk khác nhau trong hai danh sách; "
                        f"{len(fused) - only_one} chunk được cả hai phương pháp tìm thấy.")
 
+    # ---------- 7 · Hybrid ngay trong Qdrant (cấp 5) ----------
+    with st.spinner("Đang mở collection hybrid trong Qdrant (lần đầu sẽ xây sparse vector)..."):
+        hybrid_store = cached_hybrid_store(strategy, scope, size, overlap, fixed_size, model_name)
+    show_qdrant_hybrid(question, expected, k, candidates, rrf_k, weights, chapter, hybrid_store,
+                       vector_results, bm25_results)
+
     # ---------- 6 · SCORE trên golden set ----------
     if golden_name == NONE:
         return
@@ -465,12 +564,18 @@ def page_03_hybrid():
             [vector_search(q, candidates), bm25_search(q, candidates)], k=rrf_k)
         return merged[:kk]
 
+    def qdrant_search(q, kk):
+        # Không lọc theo chương ở đây: golden set hỏi về mọi chương.
+        return [doc for doc, _ in hybrid_store.hybrid_search(q, k=kk, candidates=candidates, rrf_k=rrf_k,
+                                                             weights=weights)]
+
     rows = []
     category_rows = []
     with st.spinner("Đang chấm điểm..."):
         for set_name, items in test_sets.items():
             for method, search in (("chỉ BM25", bm25_search), ("chỉ vector", vector_search),
-                                   ("hybrid (RRF)", hybrid_search)):
+                                   ("hybrid (RRF)", hybrid_search),
+                                   (f"hybrid trong Qdrant ({weight_label.split(' (')[0]})", qdrant_search)):
                 metrics = rag_lib.evaluate_retrieval(search, items, k=k)
                 rows.append({"bộ kiểm thử": set_name, "phương pháp": method,
                              f"hit rate @{k}": f"{metrics['hit_rate']:.2f}",

@@ -107,7 +107,7 @@ Open http://localhost:8501 and pick a step in the sidebar.
 |---|---|---|---|
 | 01 Minimal RAG | `app.py` (uses `01_minimal_rag.py`) | The whole pipeline: load, chunk, embed, store, retrieve, generate | Yes |
 | 02 Chunking | `app_02_chunking.py` | Chunking strategies compared on a golden set, plus contextual chunking and parent-child chunking (strategy F) | Only for contextual chunking |
-| 03 Hybrid search | `app_03_hybrid.py` | BM25 + vector search fused with RRF | No |
+| 03 Hybrid search | `app_03_hybrid.py` | BM25 + vector search fused with RRF, then the same hybrid inside Qdrant (sparse vectors, weighted RRF, filter by chapter) | No |
 | 04 Reranking | `app_04_reranking.py` | Two-stage retrieval with a cross-encoder | No |
 | 05 Citations | `app_05_citations.py` | Answers with numbered, checked sources | Yes |
 | 06 Evaluation | `app_06_evaluation.py` | Retrieval metrics + LLM-as-judge, runs saved and compared | Yes |
@@ -163,7 +163,16 @@ Chunking and context options (level 4):
 
 The defaults stay strategy C 800/100 with MMR and neighbours off; `docs/labs/04-chunking.md` explains why.
 
-Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison) and `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks).
+Hybrid search options (level 5):
+
+- `--hybrid-backend python|qdrant`: `python` (default) runs BM25 in memory and fuses in Python, like page 03. `qdrant` stores a sparse vector per chunk (built from the same `tokenize()`, with Qdrant's IDF modifier) next to the dense vector and sends one Query API call with a dense and a sparse prefetch fused by RRF. Both give the same scores; strategy F works with both. `--sparse-values bm25|count` picks the sparse weights (default `bm25`).
+- `--rrf-weights 0.7,0.3`: weighted RRF as dense,sparse, for both backends (plain RRF by default).
+- `--tokenizer bigram|syllable|pyvi|underthesea|pyvi-words|underthesea-words`: how the keyword side cuts Vietnamese text (default `bigram`). The word segmenters need `pyvi` or `underthesea` from `requirements.txt`.
+- `--chapter "chapter 04 - statistics"` (qdrant backend): search one chapter only, filtered inside the query.
+
+`docs/labs/05-hybrid-qdrant.md` has the numbers and explains why the defaults (Python backend, plain RRF, bigram) stay.
+
+Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison) `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks) and `05-hybrid-qdrant.md` (hybrid search in Qdrant, weighted RRF, Vietnamese word segmentation, filter by chapter).
 
 ---
 

@@ -184,6 +184,8 @@ lean-rag thấy parent-child không header có MRR cao hơn (0,794 so với 0,73
 
 ## Cấp 5. Hybrid trong Qdrant và tiếng Việt (M, 2 đến 3 ngày)
 
+> **Trạng thái (17/12/2026): đã xong.** Hybrid trong Qdrant cho điểm bằng bản Python (recall@5 0,875 khi có rerank, 0,906 so với 0,885 khi không rerank). Trọng số RRF chọn 1 / 1, phần từ khoá giữ bigram. Số đo và lý do nằm trong [labs/05-hybrid-qdrant.md](labs/05-hybrid-qdrant.md).
+
 ### 5.1 Chuyển BM25 vào Qdrant
 
 **Vấn đề.** BM25 hiện chạy trong bộ nhớ Python và phải dựng lại mỗi lần khởi động. Hệ thống chạy thật thường để vector DB làm cả hai việc.

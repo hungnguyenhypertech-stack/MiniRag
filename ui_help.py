@@ -134,6 +134,23 @@ HELP = {
         "chunk đó hạng 1.\n"
         "- **k lớn** (ví dụ 200): điểm các hạng sát nhau, chunk xuất hiện ở cả hai bên được lợi hơn.\n\n"
         "60 là giá trị dùng trong bài báo gốc về RRF.",
+    "rrf_weights":
+        "**RRF có trọng số** cho mỗi danh sách một trọng số w: chunk ở hạng r nhận **1 / (k + r / w)** điểm. "
+        "Trọng số kéo giãn hoặc thu hẹp hạng: với w = 0,5 thì hạng 2 được tính như hạng 4.\n\n"
+        "Cặp số ở đây là **dense / sparse**. 1 / 1 là RRF thường.\n\n"
+        "Cần chú ý: trọng số nhỏ không làm cả danh sách nhẹ đi đều nhau. Với k = 60 và w = 0,3, hạng 1 "
+        "chỉ mất 4% điểm, nhưng hạng 20 mất 37%. Danh sách có trọng số nhỏ vì vậy chỉ còn \"tin\" mấy chunk "
+        "đầu của nó. Ví dụ 0,7 / 0,3 giúp chunk đứng hạng 1 ở từ khoá vượt lên, như câu \"ma tran "
+        "Toeplitz\" trong golden set.\n\n"
+        "Qdrant hỗ trợ RRF có trọng số từ bản 1.17, nên phép gộp chạy ngay trong query. "
+        "Lab `docs/labs/05-hybrid-qdrant.md` đo vài cặp trên golden set.",
+    "chapter_filter":
+        "Mỗi point trong collection hybrid có trường `chapter` trong payload (thư mục chương của file, "
+        "ví dụ `chapter 04 - statistics`). Chọn một chương thì Qdrant **lọc ngay trong query**: cả "
+        "prefetch dense lẫn prefetch sparse chỉ xét các point của chương đó, nên bạn vẫn nhận đủ k kết "
+        "quả.\n\n"
+        "Nếu lọc *sau* khi đã có kết quả, top k của toàn bộ tài liệu có thể chỉ còn vài chunk thuộc "
+        "chương đó, thậm chí không còn chunk nào. Phân quyền theo tài liệu cũng lọc trong query như vậy.",
     "use_rerank":
         "**Bật**: hybrid search lấy các ứng viên, cross-encoder chấm lại từng cặp (câu hỏi, chunk) rồi giữ "
         "top k, như trang 04.\n\n"

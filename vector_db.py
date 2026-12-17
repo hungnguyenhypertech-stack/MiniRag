@@ -273,6 +273,243 @@ def _get_or_build_store(chunks, embedding, model_name: str, label: str, client) 
     return PersistentVectorStore(name, embedding, info, client)
 
 
+# --- Cấp 5: hybrid search ngay trong Qdrant (dense + sparse, gộp bằng RRF) ----------
+#
+# Trang 03 chạy BM25 trong bộ nhớ Python (rank_bm25) rồi tự gộp với kết quả vector. Ở đây
+# Qdrant làm cả hai việc trong MỘT lần gọi:
+#   * mỗi point có hai vector: vector dense của embedding model (không tên) và một sparse
+#     vector tên "keywords" cho phần từ khoá;
+#   * sparse vector làm từ chính tokenize() của rag_lib (nên giữ được bigram tiếng Việt):
+#     mỗi token được băm thành một số nguyên (id), giá trị tính từ số lần token xuất hiện
+#     (xem SPARSE_VALUES);
+#   * collection bật modifier IDF cho sparse vector, nên Qdrant tự tính IDF trên toàn bộ
+#     collection, giống phần IDF của BM25;
+#   * Query API: một prefetch dense, một prefetch sparse, gộp bằng RRF (có trọng số nếu cần);
+#   * payload có "chapter" (thư mục chương của file) để lọc theo chương NGAY TRONG query.
+# Collection tên "hybrid_<vân tay>" nằm cạnh "chunks_..." và dùng lại cache embedding,
+# nên xây nó không phải embed lại chunk nào đã có.
+
+SPARSE_NAME = "keywords"
+# Cách tính giá trị của sparse vector:
+#   count  số lần token xuất hiện trong chunk (đúng như UPGRADE_PLAN 5.1). Qdrant nhân với IDF,
+#          nên điểm là TF-IDF: không bão hoà, không phạt chunk dài.
+#   bm25   phần TF của BM25 (k1 = 1,5, b = 0,75, giống rank_bm25), tính sẵn lúc index:
+#          tf * (k1 + 1) / (tf + k1 * (1 - b + b * độ dài / độ dài trung bình)).
+#          Nhân với IDF của Qdrant thì ra gần đúng điểm BM25.
+SPARSE_VALUES = ("count", "bm25")
+# Mặc định là bm25: docs/labs/05-hybrid-qdrant.md đo được count (TF-IDF) kém BM25 của Python
+# khoảng 2,5 câu recall@5 khi chỉ tìm bằng từ khoá, còn bm25 cho đúng điểm của bản Python.
+DEFAULT_SPARSE_VALUES = "bm25"
+BM25_K1, BM25_B = 1.5, 0.75
+
+
+def chapter_of(source: str) -> str:
+    """Thư mục chứa file, ví dụ "chapter 04 - statistics". File nằm ngay trong data/ thì trả về ""."""
+    parts = source.split("/")
+    return parts[-2] if len(parts) > 1 else ""
+
+
+def token_id(token: str) -> int:
+    """Băm một token thành số nguyên 32 bit (Qdrant chỉ nhận id sparse là uint32).
+    Băm thì không cần lưu bảng từ vựng; hai token trùng id (rất hiếm với 4 tỉ giá trị)
+    chỉ làm điểm của chúng cộng vào nhau."""
+    return int.from_bytes(hashlib.blake2b(token.encode("utf-8"), digest_size=4).digest(), "big")
+
+
+def term_counts(tokens: list[str]) -> dict[int, float]:
+    """{id của token: số lần xuất hiện}."""
+    counts: dict[int, float] = {}
+    for token in tokens:
+        i = token_id(token)
+        counts[i] = counts.get(i, 0.0) + 1.0
+    return counts
+
+
+def to_sparse(weights: dict[int, float]) -> models.SparseVector:
+    ids = sorted(weights)
+    return models.SparseVector(indices=ids, values=[weights[i] for i in ids])
+
+
+def document_sparse_vectors(token_lists: list[list[str]], values: str = "count") -> list[models.SparseVector]:
+    """Sparse vector của từng chunk (xem SPARSE_VALUES)."""
+    if values not in SPARSE_VALUES:
+        raise ValueError(f"sparse values must be one of {SPARSE_VALUES}")
+    average = sum(len(t) for t in token_lists) / max(len(token_lists), 1)
+    out = []
+    for tokens in token_lists:
+        counts = term_counts(tokens)
+        if values == "bm25":
+            norm = BM25_K1 * (1 - BM25_B + BM25_B * len(tokens) / average)
+            counts = {i: tf * (BM25_K1 + 1) / (tf + norm) for i, tf in counts.items()}
+        out.append(to_sparse(counts))
+    return out
+
+
+def chapter_filter(chapter: str | None) -> models.Filter | None:
+    """Điều kiện lọc của Qdrant: chỉ các point có payload chapter = chapter."""
+    if not chapter:
+        return None
+    return models.Filter(must=[models.FieldCondition(key="chapter", match=models.MatchValue(value=chapter))])
+
+
+class QdrantHybridStore:
+    """Hybrid search chạy trong Qdrant. Mỗi hàm trả về danh sách (chunk, điểm), tốt nhất trước.
+
+    Ngoài ra nó có similarity_search / similarity_search_with_score như PersistentVectorStore
+    (chỉ phần dense), nên dùng thay được ở chỗ cần một vector store."""
+
+    def __init__(self, name: str, embedding, tokenizer, info: dict, client: QdrantClient | None = None):
+        self.name = name
+        self.embedding = embedding
+        self.tokenizer = tokenizer  # hàm text -> list token, cùng hàm đã dùng lúc index
+        self.info = info
+        self.client = client
+        self.last_fusion = ""       # "qdrant" hoặc "client": RRF vừa chạy ở đâu (xem hybrid_search)
+
+    def _client(self) -> QdrantClient:
+        return self.client or get_client()
+
+    @staticmethod
+    def _docs(points) -> list[tuple[Document, float]]:
+        return [(Document(page_content=p.payload["page_content"], metadata=p.payload.get("metadata") or {}),
+                 p.score) for p in points]
+
+    def query_sparse(self, query: str) -> models.SparseVector:
+        # Câu hỏi: giá trị là số lần token xuất hiện, giống cách rank_bm25 cộng điểm cho mỗi lần.
+        return to_sparse(term_counts(self.tokenizer(query)))
+
+    def dense_search(self, query: str, k: int = 4, chapter: str | None = None) -> list[tuple[Document, float]]:
+        if k <= 0 or self.info["chunks"] == 0:
+            return []
+        hits = self._client().query_points(
+            self.name, query=self.embedding.embed_query(query), limit=k,
+            query_filter=chapter_filter(chapter), with_payload=True).points
+        return self._docs(hits)
+
+    def sparse_search(self, query: str, k: int = 4, chapter: str | None = None) -> list[tuple[Document, float]]:
+        sparse = self.query_sparse(query)
+        if k <= 0 or self.info["chunks"] == 0 or not sparse.indices:
+            return []
+        hits = self._client().query_points(
+            self.name, query=sparse, using=SPARSE_NAME, limit=k,
+            query_filter=chapter_filter(chapter), with_payload=True).points
+        return self._docs(hits)
+
+    def hybrid_search(self, query: str, k: int = 4, candidates: int = 20, rrf_k: int = 60,
+                      weights: list[float] | None = None,
+                      chapter: str | None = None) -> list[tuple[Document, float]]:
+        """Một lần gọi Query API: prefetch dense + prefetch sparse, gộp bằng RRF, trả về top k.
+
+        candidates: limit của mỗi prefetch. Qdrant chỉ gộp những gì prefetch trả về, nên limit của
+                    prefetch phải >= k (hàm tự nâng lên k nếu nhỏ hơn).
+        weights:    [trọng số dense, trọng số sparse], ví dụ [0.7, 0.3]. None là RRF thường.
+        rrf_k:      hằng số k của RRF. Qdrant tính 1 / (k_qdrant + hạng - 1) với hạng bắt đầu từ 1,
+                    còn rag_lib tính 1 / (k + hạng), nên ta gửi k_qdrant = rrf_k + 1 để hai bên ra
+                    cùng một con số.
+        chapter:    chỉ tìm trong một chương. Bộ lọc nằm trong từng prefetch, nên Qdrant lọc lúc
+                    tìm chứ không lọc sau khi đã có kết quả.
+        """
+        if k <= 0 or self.info["chunks"] == 0:
+            return []
+        limit = max(candidates, k)
+        flt = chapter_filter(chapter)
+        dense = self.embedding.embed_query(query)
+        sparse = self.query_sparse(query)
+        prefetch = [models.Prefetch(query=dense, limit=limit, filter=flt)]
+        if sparse.indices:
+            prefetch.append(models.Prefetch(query=sparse, using=SPARSE_NAME, limit=limit, filter=flt))
+        fusion_weights = list(weights)[:len(prefetch)] if weights else None
+        rrf = models.Rrf(k=rrf_k + 1, weights=fusion_weights)
+        try:
+            hits = self._client().query_points(self.name, prefetch=prefetch, query=models.RrfQuery(rrf=rrf),
+                                               query_filter=flt, limit=k, with_payload=True).points
+            self.last_fusion = "qdrant"
+        except Exception:
+            if not fusion_weights:
+                raise
+            # Qdrant server cũ hơn 1.17 chưa có RRF có trọng số: lấy hai danh sách rồi gộp ở client,
+            # bằng đúng hàm RRF mà qdrant-client dùng trong local mode (cùng công thức với server).
+            from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
+
+            lists = [self._client().query_points(self.name, query=p.query, using=p.using, limit=limit,
+                                                 query_filter=flt, with_payload=True).points
+                     for p in prefetch]
+            hits = reciprocal_rank_fusion(lists, limit=k, ranking_constant_k=rrf_k + 1, weights=fusion_weights)
+            self.last_fusion = "client"
+        return self._docs(hits)
+
+    # Giống PersistentVectorStore, để chỗ nào cần vector store cũng dùng được.
+    def similarity_search_with_score(self, query: str, k: int = 4) -> list[tuple[Document, float]]:
+        return self.dense_search(query, k)
+
+    def similarity_search(self, query: str, k: int = 4) -> list[Document]:
+        return [doc for doc, _ in self.dense_search(query, k)]
+
+
+def get_or_build_hybrid_store(chunks: list[Document], embedding, model_name: str,
+                              tokenizer: str = "bigram", sparse_values: str = DEFAULT_SPARSE_VALUES,
+                              label: str = "") -> QdrantHybridStore:
+    """Mở (hoặc xây) collection hybrid_... của tập chunk này: vector dense + sparse vector + chapter.
+
+    tokenizer: tên trong rag_lib.TOKENIZERS. Tên tokenizer và cách tính giá trị sparse nằm trong
+    vân tay, vì đổi chúng là đổi sparse vector. Server lỗi thì chuyển sang local mode như
+    get_or_build_store."""
+    try:
+        return _get_or_build_hybrid(chunks, embedding, model_name, tokenizer, sparse_values, label, get_client())
+    except Exception as error:
+        if mode() != "server":
+            raise
+        store = _get_or_build_hybrid(chunks, embedding, model_name, tokenizer, sparse_values, label,
+                                     get_local_client())
+        store.info["fallback"] = (f"server Qdrant báo lỗi ({str(error).splitlines()[0][:120]}), "
+                                  "nên tập chunk này được lưu bằng local mode")
+        return store
+
+
+def _get_or_build_hybrid(chunks, embedding, model_name, tokenizer_name, sparse_values, label, client):
+    import rag_lib  # import ở đây vì rag_lib cũng có thể import file này
+
+    start = time.perf_counter()
+    tokenizer = rag_lib.make_tokenizer(tokenizer_name)
+    name = "hybrid_" + sha1(fingerprint(chunks, model_name) + f"|{tokenizer_name}|{sparse_values}")[:32]
+
+    with _lock:
+        if not chunks or count(name, client) == len(chunks):
+            info = {"status": "loaded", "new_embeddings": 0, "chunks": len(chunks)}
+        else:
+            texts = [c.page_content for c in chunks]
+            vectors, new = embed_with_cache(texts, embedding, model_name, client)
+            sparse = document_sparse_vectors([tokenizer(t) for t in texts], sparse_values)
+            if client.collection_exists(name):  # lần trước bị dừng giữa chừng: xây lại từ đầu
+                client.delete_collection(name)
+            client.create_collection(
+                name,
+                vectors_config=models.VectorParams(size=len(vectors[0]), distance=models.Distance.COSINE),
+                # modifier IDF: Qdrant tự đếm mỗi token nằm trong bao nhiêu chunk và nhân IDF vào điểm.
+                sparse_vectors_config={SPARSE_NAME: models.SparseVectorParams(modifier=models.Modifier.IDF)})
+            if mode() == "server" and client is get_client():
+                # Index cho trường chapter, để lọc theo chương nhanh trên server (local mode không cần).
+                client.create_payload_index(name, "chapter", models.PayloadSchemaType.KEYWORD)
+            created = time.strftime("%Y-%m-%d %H:%M")
+            rows = list(enumerate(zip(chunks, vectors, sparse)))
+            for part in batches(rows):
+                client.upsert(name, points=[
+                    models.PointStruct(
+                        id=i, vector={"": vector, SPARSE_NAME: sp},
+                        payload={"page_content": chunk.page_content, "metadata": chunk.metadata,
+                                 "chapter": chapter_of(chunk.metadata.get("source", "")),
+                                 "set_label": label or "-", "model": model_name, "tokenizer": tokenizer_name,
+                                 "sparse_values": sparse_values, "created": created})
+                    for i, (chunk, vector, sp) in part])
+            info = {"status": "built", "new_embeddings": new, "chunks": len(chunks)}
+
+    info["seconds"] = time.perf_counter() - start
+    info["collection"] = name
+    info["tokenizer"] = tokenizer_name
+    info["sparse_values"] = sparse_values
+    return QdrantHybridStore(name, embedding, tokenizer, info, client)
+
+
 def describe(info: dict) -> str:
     """Một dòng tiếng Việt cho biết store vừa được nạp hay vừa xây."""
     note = f"; {info['fallback']}" if info.get("fallback") else ""
@@ -286,9 +523,9 @@ def describe(info: dict) -> str:
 # --- Quản lý (hiển thị ở trang 02) -------------------------------------------------
 
 def our_collections() -> list[str]:
-    """Chỉ các collection do app này tạo (chunks_..., emb_...), không đụng collection khác."""
+    """Chỉ các collection do app này tạo (chunks_..., hybrid_..., emb_...), không đụng collection khác."""
     names = [c.name for c in get_client().get_collections().collections]
-    return [n for n in names if n.startswith(("chunks_", "emb_"))]
+    return [n for n in names if n.startswith(("chunks_", "hybrid_", "emb_"))]
 
 
 def list_collections() -> list[dict]:
@@ -297,12 +534,14 @@ def list_collections() -> list[dict]:
     rows = []
     for name in our_collections():
         payload = {}
-        if name.startswith("chunks_"):
+        if name.startswith(("chunks_", "hybrid_")):
             first = client.retrieve(name, ids=[0], with_payload=True)
             payload = first[0].payload if first else {}
+        kind = {"emb_": "cache embedding", "chunks_": "tập chunk",
+                "hybrid_": "tập chunk + sparse vector (hybrid)"}[name.split("_")[0] + "_"]
         rows.append({
             "collection": name,
-            "loại": "cache embedding" if name.startswith("emb_") else "tập chunk",
+            "loại": kind,
             "mô tả": payload.get("set_label", ""),
             "số vector": count(name),
             "tạo lúc": payload.get("created", ""),
