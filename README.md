@@ -115,7 +115,8 @@ Open http://localhost:5173. The script starts the API on port 8000 (interactive 
 | Hỏi đáp | Chat with the agent: its steps light up as it works, the answer streams in, every sentence links to its numbered source. Follow-up questions ("còn nó thì sao?") are rewritten with the chat history before the search. Past conversations under "Lịch sử chat". The "Tìm trên web" switch (off by default) lets the agent search the web when the documents have no answer, then answer from the pages with links; the question is then sent to the search engines. |
 | Nhật ký chạy | Every run with its steps on a timeline, each LLM call with prompt, response and tokens, and the chunks each search returned. |
 | Đánh giá | Live numbers of real runs (time, grounding, refusals, tokens, per step), golden-set evaluation runs, and a comparison of two runs per tag with the noise band. Evaluations can be started from here. |
-| Agent, Tài liệu, Tình trạng | The agent's steps and prompts, the documents and their chunks, and a check of Ollama, Qdrant and the run log. |
+| Agent, Tình trạng | The agent's steps and prompts, and a check of Ollama, Qdrant and the run log. |
+| Dữ liệu | Add documents (files or a URL; PDF and Word become Markdown), remove them (moved to `var/trash/`), rebuild the index, open the Qdrant dashboard, and see whether each golden set still matches the documents. When a golden set is out of date, the Đánh giá screen and the measuring pages of the lessons show a warning. After updating a golden set, press "Đánh dấu đã cập nhật" (it writes `eval/golden/data_snapshot.json`). |
 
 Runs are logged in `var/minirag.db` (SQLite). Pipeline settings are named profiles in `config/profiles.toml`.
 

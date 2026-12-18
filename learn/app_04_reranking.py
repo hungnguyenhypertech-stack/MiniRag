@@ -24,7 +24,7 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import (HELP, embedding_model_picker, encoder_button, explain_retrieval_metrics,
+from ui_help import (HELP, golden_warning, embedding_model_picker, encoder_button, explain_retrieval_metrics,
                      rerank_threshold_controls)  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 import vector_db
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
@@ -322,6 +322,7 @@ def page_04_reranking():
     else:
         golden_path = rag_lib.GOLDEN_SETS[golden_name]
     test_sets = {golden_path.name: rag_lib.load_golden_set(golden_path)}
+    golden_warning(golden_path)
     if golden_path.name == "golden_set_vi.json":
         test_sets["câu hỏi kiểu từ khoá (rag_lib.KEYWORD_QUERIES_VI)"] = rag_lib.KEYWORD_QUERIES_VI
 

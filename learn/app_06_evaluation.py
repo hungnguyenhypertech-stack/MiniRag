@@ -26,7 +26,7 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics, rerank_threshold_controls  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics, golden_warning, rerank_threshold_controls  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
 from app_02_chunking import (
     STRATEGIES,
@@ -232,6 +232,7 @@ def page_06_evaluation():
         picked = answerable[:max(max_questions - len(unanswerable), 1)] + unanswerable
     else:
         picked = golden[:max_questions]
+    golden_warning(rag_lib.GOLDEN_SET_PATH)
     with st.expander(f"1 · GOLDEN SET: chạy {len(picked)}/{len(golden)} câu từ "
                      f"{rag_lib.GOLDEN_SET_PATH.name}"):
         st.caption("evidence = đoạn chữ mà chunk đúng phải chứa (dùng để chấm retrieval). "

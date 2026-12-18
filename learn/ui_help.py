@@ -834,3 +834,41 @@ def show_glossary(page: str) -> None:
         # Dấu | trong nội dung sẽ làm vỡ bảng Markdown, nên phải escape.
         lines.append(f"| **{term.replace('|', '\\|')}** | {GLOSSARY[term].replace('|', '\\|')} |")
     st.markdown("\n".join(lines))
+
+
+# --- Cảnh báo golden set lỗi thời ---------------------------------------------------
+# Golden set chỉ đúng với bộ tài liệu lúc viết nó. App MiniRag (màn hình Dữ liệu) cho thêm và xoá
+# tài liệu, nên các trang đo ở đây kiểm tra lại trước khi chấm điểm (minirag/datastore.py).
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _golden_status() -> dict:
+    from minirag import datastore  # import ở đây: trang nào không chấm golden set thì không cần
+
+    return datastore.golden_status()
+
+
+def golden_warning(path) -> None:
+    """Hiện cảnh báo ngay trên phần chấm điểm khi file golden set này không còn khớp tài liệu trong data/.
+    Không hiện gì khi golden set khớp. path: đường dẫn file golden set (Path hoặc tên file)."""
+    try:
+        status = _golden_status()
+    except Exception as error:  # không đọc được thì chỉ báo nhẹ, không chặn trang
+        st.caption(f"Không kiểm tra được golden set: {type(error).__name__}: {error}")
+        return
+    name = getattr(path, "name", str(path))
+    item = next((s for s in status["sets"] if s["file"] == name), None)
+    if item is None or item["state"] == "ok":
+        return
+    lines = [f"- {m['id']}: tài liệu `{m['source']}` không còn trong data/" for m in item["missing_source"]]
+    lines += [f"- {m['id']}: không còn thấy evidence \"{m['evidence']}\"" for m in item["missing_evidence"]]
+    lines += [f"- đã sửa: `{s}`" for s in item["changed_sources"]]
+    details = "\n".join(lines[:15]) + (f"\n- ... và {len(lines) - 15} dòng nữa" if len(lines) > 15 else "")
+    if item["state"] == "outdated":
+        st.error(f"**{name} đã lỗi thời so với tài liệu** ({'; '.join(item['reasons'])}). Các câu này luôn bị "
+                 "chấm sai, nên điểm bên dưới thấp hơn thực tế và không so được với các lần chạy cũ. Sửa file trong "
+                 "`eval/golden/`, rồi bấm **Đánh dấu đã cập nhật** ở màn hình Dữ liệu của app MiniRag.\n\n" + details,
+                 icon="⚠️")
+    else:
+        st.warning(f"**Tài liệu đã đổi từ lần kiểm tra {name} gần nhất** ({'; '.join(item['reasons'])}). Điểm vẫn "
+                   "chấm được, nhưng golden set có thể thiếu câu hỏi cho phần mới. Xem lại ở màn hình Dữ liệu của "
+                   "app MiniRag.\n\n" + details, icon="⚠️")

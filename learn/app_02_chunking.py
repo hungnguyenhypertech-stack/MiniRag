@@ -27,7 +27,7 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics, golden_warning  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 import vector_db  # vector DB Qdrant, xem vector_db.py
 
 # minirag/basics.py (bản dùng chung của 01_minimal_rag.py) có sẵn hàm đọc thư mục data/
@@ -490,6 +490,7 @@ def page_02_chunking():
     if golden_name != NONE:
         golden_path = CHUNKING_SET_PATH if golden_name == CHUNKING_SET else rag_lib.GOLDEN_SETS[golden_name]
         golden = rag_lib.load_golden_set(golden_path)
+        golden_warning(golden_path)
         # Các nhóm câu hỏi (chỉ bộ "phân biệt chiến lược" có), giữ nguyên thứ tự trong file.
         categories = list(dict.fromkeys(item["category"] for item in golden if "category" in item))
         rows = []

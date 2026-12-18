@@ -48,7 +48,7 @@ import streamlit as st
 import rag_lib
 from minirag import runstore
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, embedding_model_picker  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, golden_warning  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu, chia chunk, vector store có cache.
 from app_02_chunking import (
     STRATEGIES,
@@ -528,6 +528,7 @@ def show_golden_eval(setup: dict):
     Nhờ vậy phần "So sánh các lần chạy" của trang 06 so được agentic RAG với pipeline bước 05."""
     st.subheader("So sánh với bước 05 trên golden set")
     golden = rag_lib.load_golden_set()
+    golden_warning(rag_lib.GOLDEN_SET_PATH)
     st.caption("Chạy các câu của golden set qua graph này, chấm bằng judge của bước 06, rồi lưu vào "
                "eval_runs/ với tên model là `agentic · <model>`. Sau đó mở trang 06, phần **So sánh các lần "
                "chạy**, rồi chọn một lần chạy của bước 05 có cùng số câu và cùng thiết lập retrieval để so.")

@@ -26,7 +26,7 @@ import streamlit as st
 
 import rag_lib
 from pipeline_diagram import show_pipeline  # sơ đồ pipeline ở đầu trang
-from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
+from ui_help import HELP, embedding_model_picker, explain_retrieval_metrics, golden_warning  # nội dung icon ? cạnh mỗi thiết lập, xem ui_help.py
 import vector_db
 # Dùng lại các khối xây dựng của trang 02: chọn tài liệu nào, chia chunk thế nào,
 # và các vector store có cache (để không phải embed hai lần với cùng thiết lập).
@@ -494,6 +494,7 @@ def page_03_hybrid():
     else:
         golden_path = rag_lib.GOLDEN_SETS[golden_name]
     test_sets = {f"{golden_path.name}": rag_lib.load_golden_set(golden_path)}
+    golden_warning(golden_path)
     if golden_path.name == "golden_set_vi.json":
         test_sets["câu hỏi kiểu từ khoá (rag_lib.KEYWORD_QUERIES_VI)"] = rag_lib.KEYWORD_QUERIES_VI
 
