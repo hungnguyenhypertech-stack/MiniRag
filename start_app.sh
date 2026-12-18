@@ -19,5 +19,14 @@ if [ ! -d web/node_modules ]; then (cd web && npm install --no-audit --no-fund);
 export MINIRAG_API="http://localhost:$API_PORT"   # where the web app's dev proxy sends /api
 trap 'kill 0' EXIT INT TERM
 .venv/bin/uvicorn api.main:app --port "$API_PORT" &
+api_pid=$!
+# Start the web app only once the API answers: Vite is ready in a fraction of a second, the API needs a few
+# seconds to import its packages, and a browser tab left open would otherwise get "proxy error" right away.
+echo "Waiting for the API on port $API_PORT ..."
+for _ in $(seq 1 120); do
+  if curl -s -o /dev/null "http://127.0.0.1:$API_PORT/openapi.json"; then break; fi
+  if ! kill -0 "$api_pid" 2>/dev/null; then echo "The API stopped while starting (see the error above)."; exit 1; fi
+  sleep 0.5
+done
 (cd web && npx vite --port "$WEB_PORT" --strictPort --bypass-lock) &   # ports were checked above
 wait
