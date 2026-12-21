@@ -20,9 +20,9 @@ from minirag import basics as step01
 
 # PROJECT_DIR is the project folder (the parent of minirag/). The "/" operator joins paths.
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_DIR / "data"
+DATA_DIR = step01.DATA_DIR  # MINIRAG_DATA_DIR in .env or the environment moves it
 # Golden sets (test questions with evidence) live in eval/golden/.
-GOLDEN_DIR = PROJECT_DIR / "eval" / "golden"
+GOLDEN_DIR = Path(os.getenv("MINIRAG_GOLDEN_DIR") or PROJECT_DIR / "eval" / "golden").resolve()
 
 # Golden sets = test questions + a short "evidence" text that the right chunk
 # must contain. Name shown in the UI -> file.

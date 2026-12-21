@@ -90,4 +90,5 @@ export const icons = {
   agents: I(<><circle cx="5" cy="5" r="2" /><circle cx="13" cy="5" r="2" /><circle cx="9" cy="13.5" r="2" /><path d="M6.6 6.2 8 11.7M11.4 6.2 10 11.7M7 5h4" /></>),
   docs: I(<><path d="M5 2.8h5.5L14 6.3V15a.4.4 0 0 1-.4.4H5a.4.4 0 0 1-.4-.4V3.2a.4.4 0 0 1 .4-.4z" /><path d="M10.5 2.8v3.5H14" /></>),
   health: I(<><path d="M2.5 9.5h3l1.8-4 3 8 1.8-4h3.4" /></>),
+  golden: I(<><path d="M4 3h10v12H4z" /><path d="M6.5 6.5l1 1 2-2M6.5 10.5l1 1 2-2M11 6.5h1M11 10.5h1" /></>),
 };

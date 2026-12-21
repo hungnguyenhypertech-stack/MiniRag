@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from api.routes import agents, chat, data, evals, health, kb, runs
+from api.routes import agents, chat, data, evals, golden, health, kb, runs
 
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
@@ -30,7 +30,7 @@ app = FastAPI(title="MiniRag API", version="0.1.0",
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
-for module in (health, chat, runs, evals, agents, kb, data):
+for module in (health, chat, runs, evals, agents, kb, data, golden):
     app.include_router(module.router, prefix="/api")
 
 if WEB_DIST.exists():

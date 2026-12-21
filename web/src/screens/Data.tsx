@@ -1,12 +1,18 @@
-// Dữ liệu: add documents (files or a URL), remove them, rebuild the index, open the Qdrant dashboard,
-// and see whether the golden sets still match the documents (api/routes/data.py).
+// Dữ liệu: add documents (files, a URL or text written here), edit, rename and remove them, get them
+// back from the trash, rebuild the vector store and the graph, open the Qdrant dashboard, and see
+// whether the golden sets still match the documents (api/routes/data.py).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { getJSON, postJSON } from "../lib/api";
+import { useConfirm } from "../lucian/ConfirmDialog";
 import { Dropzone, type UploadRow } from "../lucian/Dropzone";
 import { InlineAlert } from "../lucian/InlineAlert";
 import { Stats } from "../lucian/Stats";
+import { Tabs } from "../lucian/Tabs";
 import { toast } from "../lucian/Toasts";
+import { DocEditor, type EditResult } from "./DocEditor";
 import { goldenDetails, setGoldenStatus, STATE_LABEL, STATE_PILL, type GoldenStatus } from "./golden";
+import { TrashCard } from "./TrashCard";
 import "./info.css";
 import "./data.css";
 
@@ -27,7 +33,10 @@ type ChangeResult = { saved?: Saved[]; errors?: { file: string; error: string; s
 type Chunk = { n: number; section: string; chars: number; text: string };
 type GraphState = "full" | "partial" | "none";
 type GraphDoc = { source: string; chunks: number; extracted: number; entities: number; state: GraphState };
-type GraphOverview = { model: string; strategy: string; chunks: number; extracted: number; documents: GraphDoc[]; job: Job | null };
+type GraphBuilt = { nodes: number; edges: number; components: number; largest_component: number; isolated_nodes: number;
+  top_degree: [string, number][]; built_at: string; seconds: number; export: string | null };
+type GraphOverview = { model: string; strategy: string; chunks: number; extracted: number; documents: GraphDoc[]; job: Job | null; built: GraphBuilt | null };
+type Mode = "update" | "rebuild" | "reembed";
 const GRAPH_LABEL: Record<GraphState, string> = { full: "Đã vào graph", partial: "Một phần", none: "Chưa có graph" };
 const GRAPH_PILL: Record<GraphState, string> = { full: "ok", partial: "warn", none: "" };
 
@@ -83,6 +92,12 @@ export function Data() {
   const [graph, setGraph] = useState<GraphOverview | null>(null);
   const [graphJob, setGraphJob] = useState<Job | null>(null);
   const [graphFilter, setGraphFilter] = useState<"" | GraphState>("");
+  const [tab, setTab] = useState<"chunks" | "text">("chunks");
+  const [dirty, setDirty] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newText, setNewText] = useState("");
+  const [trashKey, setTrashKey] = useState(0);
+  const [confirm, dialog] = useConfirm();
   const timer = useRef(0);
   const graphTimer = useRef(0);
 
@@ -110,7 +125,8 @@ export function Data() {
         if (now.log.length) getJSON<GraphOverview>("/api/data/graph").then(setGraph).catch(() => {});
         if (now.status !== "running") {
           clearInterval(graphTimer.current);
-          toast(now.status === "done" ? "Trích xuất graph đã dừng hoặc chạy xong" : "Trích xuất graph bị lỗi, xem log", { error: now.status !== "done" });
+          const what = now.label === "build graph" ? "Build graph" : "Trích xuất graph";
+          toast(now.status === "done" ? (now.label === "build graph" ? "Đã build graph" : "Trích xuất graph đã dừng hoặc chạy xong") : `${what} bị lỗi, xem log`, { error: now.status !== "done" });
           loadGraph();
         }
       } catch { clearInterval(graphTimer.current); }
@@ -119,6 +135,11 @@ export function Data() {
 
   async function extractGraph(sources: string[] | null) {
     try { followGraph((await postJSON<{ job: Job }>("/api/data/graph/extract", { sources })).job); }
+    catch (e) { toast(detail(String((e as Error).message).replace(/^\d+ [^:]*: /, "")), { error: true }); }
+  }
+
+  async function buildGraph() {
+    try { followGraph((await postJSON<{ job: Job }>("/api/data/graph/build", {})).job); }
     catch (e) { toast(detail(String((e as Error).message).replace(/^\d+ [^:]*: /, "")), { error: true }); }
   }
 
@@ -139,7 +160,7 @@ export function Data() {
         if (now.status !== "running") {
           clearInterval(timer.current);
           toast(now.status === "done" ? "Index đã cập nhật, agent dùng tài liệu mới" : "Cập nhật index bị lỗi, xem log", { error: now.status !== "done" });
-          load(); loadCounts();
+          load(); loadCounts(); loadGraph(); setTrashKey((k) => k + 1);
         }
       } catch { clearInterval(timer.current); }
     }, 2000);
@@ -184,19 +205,71 @@ export function Data() {
     finally { setBusy(false); }
   }
 
-  async function remove(f: FileRow) {
-    if (!window.confirm(`Bỏ "${f.source}" khỏi dữ liệu?\n\nFile được chuyển vào var/trash/ (không xoá hẳn), nên bạn chuyển ngược lại được nếu bấm nhầm.`)) return;
-    try {
-      const r = await send<{ removed: { trash: string }; job: Job | null }>("DELETE", `/api/data/documents?source=${encodeURIComponent(f.source)}`);
-      toast(`Đã chuyển vào ${r.removed.trash}`);
-      if (open === f.source) { setOpen(null); setChunks(null); }
-      follow(r.job); load();
-    } catch (e) { toast((e as Error).message, { error: true }); }
+  function remove(f: FileRow) {
+    confirm({
+      title: `Bỏ ${f.file}?`, confirm: "Chuyển vào thùng rác",
+      body: `File data/${f.source} được chuyển vào thùng rác, chưa xoá hẳn. Bạn lấy lại được ở mục Thùng rác cuối trang. Index được cập nhật ngay sau đó.`,
+      run: async () => {
+        try {
+          const r = await send<{ removed: { trash: string }; job: Job | null }>("DELETE", `/api/data/documents?source=${encodeURIComponent(f.source)}`);
+          toast(`Đã chuyển vào ${r.removed.trash}`);
+          if (open === f.source) { setOpen(null); setChunks(null); setDirty(false); }
+          follow(r.job); load(); setTrashKey((k) => k + 1);
+        } catch (e) { toast((e as Error).message, { error: true }); }
+      },
+    });
   }
 
-  async function reindex() {
-    try { follow((await send<{ job: Job }>("POST", "/api/data/reindex")).job); load(); }
+  async function reindex(mode: Mode = "update") {
+    try { follow((await send<{ job: Job }>("POST", "/api/data/reindex", { mode })).job); load(); }
     catch (e) { toast((e as Error).message, { error: true }); }
+  }
+
+  function rebuild(mode: Exclude<Mode, "update">) {
+    confirm(mode === "rebuild" ? {
+      title: "Build lại collection?", confirm: "Build lại",
+      body: "App xoá collection của bộ chunk hiện tại trong Qdrant rồi ghi lại từ cache embedding. Không phải chạy embedding model nên khá nhanh. Dùng khi collection bị lỗi hoặc bị sửa tay trên dashboard.",
+      run: () => reindex("rebuild"),
+    } : {
+      title: "Embed lại toàn bộ?", confirm: "Embed lại",
+      body: "App bỏ vector đã lưu của mọi chunk hiện tại, cho embedding model đọc lại từ đầu, rồi build lại collection. Mất vài phút. Dùng khi đổi phiên bản model, hoặc nghi vector trong cache bị hỏng.",
+      run: () => reindex("reembed"),
+    });
+  }
+
+  function dropCollection(c: Collection) {
+    confirm({
+      title: "Xoá collection này?", confirm: "Xoá collection",
+      body: `${c.name} (${c.kind}, ${c.points ?? "?"} vector) không phải collection agent đang dùng. Cache embedding được giữ, nên khi một bài học cần lại bộ chunk này, app ghi lại nó từ cache mà không phải embed lại.`,
+      run: async () => {
+        try { const r = await send<{ qdrant: Qdrant }>("DELETE", `/api/data/qdrant/collections/${encodeURIComponent(c.name)}?where=${c.where}`); setData((d) => (d ? { ...d, qdrant: r.qdrant } : d)); toast(`Đã xoá ${c.name}`); }
+        catch (e) { toast((e as Error).message, { error: true }); }
+      },
+    });
+  }
+
+  async function createDoc() {
+    if (!newName.trim() || !newText.trim() || busy) return;
+    setBusy(true);
+    try {
+      const r = await postJSON<ChangeResult>("/api/data/document", { name: newName.trim(), folder, text: newText, overwrite });
+      after(r, "Đã tạo"); setNewName(""); setNewText("");
+      if (r.saved?.[0]) { setOpen(r.saved[0].source); setTab("chunks"); }
+    } catch (e) { toast(detail(String((e as Error).message).replace(/^\d+ [^:]*: /, "")), { error: true }); }
+    finally { setBusy(false); }
+  }
+
+  function openDoc(source: string) {
+    if (source === open) return;
+    if (dirty && !window.confirm("Nội dung đang sửa chưa được lưu. Bỏ thay đổi và mở tài liệu khác?")) return;
+    setDirty(false); setOpen(source);
+  }
+
+  function saved(r: EditResult) {
+    follow(r.job as Job | null); load(); setTrashKey((k) => k + 1);
+    if (r.saved.moved) { setOpen(r.saved.source); }
+    else if (open) { setChunks(null); getJSON<{ chunks: Chunk[] }>(`/api/kb/chunks?source=${encodeURIComponent(open)}`).then((d) => setChunks(d.chunks)).catch(() => setChunks([])); }
+    loadCounts();
   }
 
   async function verify() {
@@ -235,17 +308,46 @@ export function Data() {
   const loaded = data.files.filter((f) => f.loaded);
   const totalChunks = Object.values(counts).reduce((a, b) => a + b, 0);
   const qOk = q.mode === "server" && (q.active?.on_server ?? true);
+  const indexBusy = job?.status === "running";
+  const graphBusy = graphJob?.status === "running";
+  const editBlock = indexBusy ? "Đang cập nhật index, chờ xong rồi lưu." : undefined;
+
+  const uploadPanel = (
+    <Dropzone title={<>Kéo file vào đây hoặc <em>chọn file</em></>} hint={`${data.upload_types.join(", ")} · tối đa ${data.max_mb} MB mỗi file · PDF và Word được chuyển sang Markdown`}
+      accept={data.upload_types.join(",")} disabled={busy} rows={rows} progress={progress} onFiles={onFiles} />
+  );
+  const urlPanel = (
+    <form className="data-url" onSubmit={(e) => { e.preventDefault(); fromUrl(); }}>
+      <input className="select" type="url" required value={url} placeholder="https://... (trang web, file .pdf, .md hoặc .txt)" onChange={(e) => setUrl(e.target.value)} aria-label="URL tài liệu" />
+      <button className="btn" type="submit" disabled={busy || !url.trim()}>Tải từ URL</button>
+    </form>
+  );
+  const writePanel = (
+    <form className="data-write" onSubmit={(e) => { e.preventDefault(); createDoc(); }}>
+      <input className="select" value={newName} placeholder="Tên file, ví dụ ghi-chu-bayes.md (không có đuôi thì thành .md)" onChange={(e) => setNewName(e.target.value)} aria-label="Tên tài liệu mới" />
+      <textarea className="doc-text small" value={newText} placeholder={"# Tiêu đề\n\nNội dung viết bằng Markdown. Các tiêu đề # và ## thành mục khi chia chunk."} onChange={(e) => setNewText(e.target.value)} aria-label="Nội dung tài liệu mới" />
+      <div className="doc-foot"><span className="muted">{newText.length ? `${newText.length.toLocaleString("vi-VN")} ký tự` : ""}</span><span className="grow" />
+        <button className="btn" type="submit" disabled={busy || !newName.trim() || !newText.trim()}>Tạo tài liệu</button></div>
+    </form>
+  );
+
+  const docs = graph?.documents ?? [];
+  const gFull = docs.filter((d) => d.state === "full").length, gPartial = docs.filter((d) => d.state === "partial").length;
+  const gState: GraphState = !graph || !graph.extracted ? "none" : graph.extracted === graph.chunks ? "full" : "partial";
+  const appCollections = q.collections.filter((c) => !c.name.startsWith("emb_"));
 
   return (
     <div className="page info data">
+      {dialog}
       <Stats items={[{ value: String(loaded.length), label: "tài liệu agent đọc" }, { value: totalChunks ? String(totalChunks) : "–", label: "chunk" }, { value: String(q.collections.length), label: "collection Qdrant" }]} />
 
       {g.state !== "ok" ? (
         <InlineAlert tone={g.state === "outdated" ? "danger" : "warn"}
           title={g.state === "outdated" ? "Golden set đã lỗi thời, cần cập nhật trước khi đo" : g.changes.no_snapshot ? "Golden set chưa được kiểm tra với tài liệu hiện tại" : "Tài liệu đã đổi từ lần kiểm tra golden set gần nhất"}
-          details={g.sets.filter((s) => s.state !== "ok").map((s) => `${s.file}: ${s.reasons.join("; ")}\n  ${goldenDetails(s, g.changes).split("\n").join("\n  ")}`).join("\n\n")}>
+          details={g.sets.filter((s) => s.state !== "ok").map((s) => `${s.file}: ${s.reasons.join("; ")}\n  ${goldenDetails(s, g.changes).split("\n").join("\n  ")}`).join("\n\n")}
+          actions={<Link className="u072-more" to="/golden">Sửa ở màn Golden set →</Link>}>
           {g.state === "outdated"
-            ? "Sửa các câu bị báo trong file golden set (eval/golden/), rồi bấm \"Đánh dấu đã cập nhật\". Trang Đánh giá sẽ cảnh báo cho tới khi xong."
+            ? "Sửa các câu bị báo ở màn Golden set (hoặc trong file eval/golden/), rồi bấm \"Đánh dấu đã cập nhật\". Trang Đánh giá sẽ cảnh báo cho tới khi xong."
             : "Xem tài liệu mới hoặc đã sửa có cần thêm câu hỏi không. Xong thì bấm \"Đánh dấu đã cập nhật\"."}
         </InlineAlert>
       ) : null}
@@ -261,37 +363,67 @@ export function Data() {
               : "Server đang chạy."}</p>
           ) : <p>Không thấy server, app lưu vector trong thư mục <span className="mono">{q.local_dir ?? "qdrant_local"}/</span>. Local mode không có dashboard. Chạy <span className="mono">docker start qdrant</span> rồi khởi động lại app.</p>}
           {q.error || q.errors?.length ? <p className="eval-error">{q.error ?? q.errors!.join("; ")}</p> : null}
+          {appCollections.length ? (
+            <details className="data-cols">
+              <summary>{appCollections.length} collection chunk · {q.collections.length - appCollections.length} cache embedding</summary>
+              <ul>
+                {appCollections.map((c) => (
+                  <li key={c.where + c.name}>
+                    {c.link ? <a className="mono" href={c.link} target="_blank" rel="noreferrer">{c.name}</a> : <span className="mono">{c.name}</span>}
+                    <small className="muted">{c.points ?? "?"} vector · {c.where === "local" ? "local" : "server"}</small>
+                    {c.active ? <span className="pill ok">đang dùng</span>
+                      : <button type="button" className="data-del" aria-label={`Xoá ${c.name}`} title="Xoá collection này" onClick={() => dropCollection(c)}>
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
+                        </button>}
+                  </li>
+                ))}
+              </ul>
+              <p className="muted">Collection khác bộ chunk hiện tại thường do các bài học tạo (kích thước chunk khác). Xoá đi thì lần sau app ghi lại từ cache embedding.</p>
+            </details>
+          ) : null}
           <div className="data-acts">
             <a className={"btn" + (q.mode === "server" ? "" : " ghost")} href={q.dashboard} target="_blank" rel="noreferrer">Mở Qdrant dashboard ↗</a>
           </div>
         </article>
 
         <article className="card info-card">
-          <header><b>Index</b><span className={"pill " + idx[0]}>{idx[1]}</span></header>
+          <header><b>Vector DB (index)</b><span className={"pill " + idx[0]}>{idx[1]}</span></header>
           <p>{idx[2]}</p>
           {data.index.state === "stale" ? <p className="muted">{[["mới", data.index.added], ["đã sửa", data.index.changed], ["đã bỏ", data.index.removed]].filter(([, l]) => (l as string[])?.length).map(([k, l]) => `${(l as string[]).length} ${k}`).join(" · ")}</p> : null}
           {job ? <pre className="data-log">{job.log.slice(-5).join("\n") || "..."}</pre> : null}
-          <div className="data-acts"><button className="btn ghost" type="button" disabled={job?.status === "running"} onClick={reindex}>{job?.status === "running" ? "Đang cập nhật..." : "Cập nhật index"}</button></div>
+          <div className="data-acts">
+            <button className="btn ghost" type="button" disabled={indexBusy} onClick={() => reindex()}>{indexBusy ? "Đang build..." : "Cập nhật index"}</button>
+            <details className="data-menu">
+              <summary className="btn ghost" aria-disabled={indexBusy || undefined}>Build lại ▾</summary>
+              <div role="menu">
+                <button type="button" role="menuitem" disabled={indexBusy} onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; rebuild("rebuild"); }}>
+                  <b>Build lại collection</b><small>Xoá collection hiện tại, ghi lại từ cache embedding. Nhanh.</small></button>
+                <button type="button" role="menuitem" disabled={indexBusy} onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement).open = false; rebuild("reembed"); }}>
+                  <b>Embed lại toàn bộ</b><small>Chạy embedding model lại cho mọi chunk. Vài phút.</small></button>
+              </div>
+            </details>
+          </div>
         </article>
 
         <article className="card info-card">
-          {(() => {
-            const docs = graph?.documents ?? [];
-            const full = docs.filter((d) => d.state === "full").length, partial = docs.filter((d) => d.state === "partial").length;
-            const state: GraphState = !graph || !graph.extracted ? "none" : graph.extracted === graph.chunks ? "full" : "partial";
-            const running = graphJob?.status === "running";
-            return (<>
-              <header><b>Graph (GraphRAG)</b><span className={"pill " + (running ? "warn" : GRAPH_PILL[state])}>{running ? "Đang trích xuất" : state === "full" ? "Đầy đủ" : state === "partial" ? "Một phần" : "Chưa có"}</span></header>
-              <p>{graph ? <><b>{graph.extracted}/{graph.chunks}</b> chunk đã vào graph · {full} tài liệu đầy đủ, {partial} một phần, {docs.length - full - partial} chưa có.</> : "Đang tải..."}</p>
-              <p className="muted">Công tắc Graph search ở màn Hỏi đáp chỉ tìm tới được các chunk đã vào graph. Mỗi chunk tốn một lần gọi {graph?.model ?? "LLM"} (khoảng 11 giây), làm một lần rồi lưu cache.</p>
-              {graphJob ? <pre className="data-log">{graphJob.log.slice(-4).join("\n") || "..."}</pre> : null}
-              <div className="data-acts">
-                {running
-                  ? <button className="btn ghost" type="button" disabled={!!(graphJob as Job & { stop?: boolean })?.stop} onClick={stopGraph}>Dừng</button>
-                  : <button className="btn ghost" type="button" disabled={!graph || graph.extracted === graph.chunks || job?.status === "running"} onClick={() => extractGraph(null)}>Trích xuất phần còn thiếu</button>}
-              </div>
-            </>);
-          })()}
+          <header><b>Graph (GraphRAG)</b><span className={"pill " + (graphBusy ? "warn" : GRAPH_PILL[gState])}>{graphBusy ? (graphJob?.label === "build graph" ? "Đang build" : "Đang trích xuất") : gState === "full" ? "Đầy đủ" : gState === "partial" ? "Một phần" : "Chưa có"}</span></header>
+          <p>{graph ? <><b>{graph.extracted}/{graph.chunks}</b> chunk đã vào graph · {gFull} tài liệu đầy đủ, {gPartial} một phần, {docs.length - gFull - gPartial} chưa có.</> : "Đang tải..."}</p>
+          {graph?.built ? (
+            <div className="data-graph-built">
+              <p><b>{graph.built.nodes.toLocaleString("vi-VN")}</b> entity · <b>{graph.built.edges.toLocaleString("vi-VN")}</b> quan hệ · {graph.built.components} cụm, cụm lớn nhất {graph.built.largest_component} entity</p>
+              <p className="data-chips">{graph.built.top_degree.slice(0, 8).map(([name, d]) => <span key={name} className="pill" title={`${d} quan hệ`}>{name}</span>)}</p>
+              <p className="muted">Build lúc {when(graph.built.built_at)} trong {graph.built.seconds} s{graph.built.export ? <> · lưu ra <span className="mono">{graph.built.export}</span></> : null}</p>
+            </div>
+          ) : <p className="muted">Trích xuất: mỗi chunk tốn một lần gọi {graph?.model ?? "LLM"} (khoảng 11 giây), làm một lần rồi lưu cache. Build graph: dựng graph từ cache đó, không gọi LLM. Graph search ở màn Hỏi đáp chỉ tìm tới được các chunk đã vào graph.</p>}
+          {graphJob ? <pre className="data-log">{graphJob.log.slice(-4).join("\n") || "..."}</pre> : null}
+          <div className="data-acts">
+            {graphBusy
+              ? <button className="btn ghost" type="button" disabled={!!(graphJob as Job & { stop?: boolean })?.stop || graphJob?.label === "build graph"} onClick={stopGraph}>Dừng</button>
+              : <>
+                  <button className="btn ghost" type="button" disabled={!graph || graph.extracted === graph.chunks || indexBusy} onClick={() => extractGraph(null)}>Trích xuất phần còn thiếu</button>
+                  <button className="btn ghost" type="button" disabled={!graph || !graph.extracted || indexBusy} onClick={buildGraph}>Build graph</button>
+                </>}
+          </div>
         </article>
 
         <article className="card info-card">
@@ -301,18 +433,21 @@ export function Data() {
             {g.sets.map((s) => (
               <li key={s.file}>
                 <span className={"health-dot " + (s.state === "ok" ? "ok" : "bad")} style={s.state === "review" ? { background: "var(--ux-warn)" } : undefined} aria-hidden="true" />
-                <span className="mono">{s.file}</span>{s.primary ? <span className="pill">eval của app</span> : null}
+                <Link className="mono" to={`/golden?set=${encodeURIComponent(s.file)}`}>{s.file}</Link>{s.primary ? <span className="pill">eval của app</span> : null}
                 <small className="muted">{s.items} câu{s.reasons.length ? " · " + s.reasons.join("; ") : ""}</small>
               </li>
             ))}
           </ul>
           {g.primary?.uncovered_documents.length ? <p className="muted">{g.primary.uncovered_documents.length} tài liệu chưa có câu hỏi nào trong {g.primary.file}.</p> : null}
-          <div className="data-acts"><button className="btn ghost" type="button" onClick={verify}>Đánh dấu đã cập nhật</button></div>
+          <div className="data-acts">
+            <Link className="btn" to="/golden">Tạo và sửa golden set</Link>
+            <button className="btn ghost" type="button" onClick={verify}>Đánh dấu đã cập nhật</button>
+          </div>
         </article>
       </div>
 
       <section className="card info-card data-add">
-        <header><b>Nạp tài liệu</b></header>
+        <header><b>Thêm tài liệu</b></header>
         <div className="data-opts">
           <label>Thư mục trong data/
             <input className="select" list="data-folders" value={folder} placeholder="(gốc data/) hoặc tên thư mục mới" onChange={(e) => setFolder(e.target.value)} />
@@ -320,12 +455,11 @@ export function Data() {
           </label>
           <label className="data-check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> Ghi đè file trùng tên</label>
         </div>
-        <Dropzone title={<>Kéo file vào đây hoặc <em>chọn file</em></>} hint={`${data.upload_types.join(", ")} · tối đa ${data.max_mb} MB mỗi file · PDF và Word được chuyển sang Markdown`}
-          accept={data.upload_types.join(",")} disabled={busy} rows={rows} progress={progress} onFiles={onFiles} />
-        <form className="data-url" onSubmit={(e) => { e.preventDefault(); fromUrl(); }}>
-          <input className="select" type="url" required value={url} placeholder="https://... (trang web, file .pdf, .md hoặc .txt)" onChange={(e) => setUrl(e.target.value)} aria-label="URL tài liệu" />
-          <button className="btn" type="submit" disabled={busy || !url.trim()}>Tải từ URL</button>
-        </form>
+        <Tabs label="Cách thêm tài liệu" tabs={[
+          { id: "file", label: "Tải file lên", content: uploadPanel },
+          { id: "url", label: "Từ URL", content: urlPanel },
+          { id: "write", label: "Viết mới", content: writePanel },
+        ]} />
       </section>
 
       <div className="kb">
@@ -341,8 +475,8 @@ export function Data() {
             <div key={dir}><h4>{dir || "data/"}</h4>
               {files.map((f) => (
                 <div key={f.source} className="data-row">
-                  <button type="button" aria-pressed={open === f.source} onClick={() => setOpen(f.source)} disabled={!f.loaded}
-                    title={f.loaded ? f.source : "Thư mục bắt đầu bằng _ chỉ được nạp khi .env có RAG_INCLUDE_TEST_DATA=1"}>
+                  <button type="button" aria-pressed={open === f.source} onClick={() => openDoc(f.source)}
+                    title={f.loaded ? f.source : "Thư mục bắt đầu bằng _ chỉ được nạp khi .env có RAG_INCLUDE_TEST_DATA=1. Bạn vẫn mở và sửa được nội dung."}>
                     <span>{f.file}</span>
                     <small>{f.loaded ? `${counts[f.source] ?? "–"} chunk · ${size(f.bytes)}` : "không nạp"}</small>
                     {f.loaded && graphOf.get(f.source) ? (() => {
@@ -360,25 +494,36 @@ export function Data() {
           ))}
         </div>
         <div className="card kb-chunks">
-          {open && graphOf.get(open) ? (() => {
-            const gd = graphOf.get(open)!;
-            return (
-              <div className="data-graph-head">
-                <span className={"pill " + GRAPH_PILL[gd.state]}>{GRAPH_LABEL[gd.state]}</span>
-                <span className="muted">{gd.extracted}/{gd.chunks} chunk đã vào graph, {gd.entities} entity</span>
-                {gd.state !== "full" ? <button className="btn ghost" type="button" disabled={graphJob?.status === "running" || job?.status === "running"}
-                  onClick={() => extractGraph([open])}>Trích xuất graph cho tài liệu này</button> : null}
-              </div>
-            );
-          })() : null}
-          {!open ? <p className="muted">Chọn một tài liệu để xem các chunk của nó, đúng như agent nhìn thấy khi tìm.</p>
-            : chunks === null ? <p className="muted">Đang chia chunk...</p>
-            : chunks.length === 0 ? <p className="muted">Tài liệu này chưa có chunk. Bấm Cập nhật index rồi xem lại.</p>
-            : chunks.map((c) => (
-              <article key={c.n}><header><b>#{c.n}</b> <span className="muted">{c.section || "(không có mục)"}</span> <span className="mono muted">{c.chars} ký tự</span></header><p>{c.text}</p></article>
-            ))}
+          {!open ? <p className="muted">Chọn một tài liệu để xem các chunk của nó (đúng như agent nhìn thấy khi tìm), hoặc mở tab Nội dung để sửa, đổi tên hay chuyển thư mục.</p> : (<>
+            <div className="data-doc-head">
+              <b className="mono">{open}</b>
+              {graphOf.get(open) ? (() => {
+                const gd = graphOf.get(open)!;
+                return (<>
+                  <span className={"pill " + GRAPH_PILL[gd.state]} title={`${gd.extracted}/${gd.chunks} chunk đã vào graph, ${gd.entities} entity`}>{GRAPH_LABEL[gd.state]} {gd.extracted}/{gd.chunks}</span>
+                  {gd.state !== "full" ? <button className="btn ghost" type="button" disabled={graphBusy || indexBusy} onClick={() => extractGraph([open])}>Trích xuất graph</button> : null}
+                </>);
+              })() : null}
+              <span className="grow" />
+              <button className="btn ghost" type="button" onClick={() => { const f = data.files.find((x) => x.source === open); if (f) remove(f); }}>Xoá</button>
+            </div>
+            <Tabs label="Xem tài liệu" value={tab} onChange={(id) => setTab(id as "chunks" | "text")} tabs={[
+              { id: "chunks", label: "Chunk", content: (
+                chunks === null ? <p className="muted">Đang chia chunk...</p>
+                  : chunks.length === 0 ? <p className="muted">Tài liệu này chưa có chunk (chưa nạp, hoặc index chưa cập nhật). Bấm Cập nhật index rồi xem lại.</p>
+                  : <div className="data-chunks">{chunks.map((c) => (
+                    <article key={c.n}><header><b>#{c.n}</b> <span className="muted">{c.section || "(không có mục)"}</span> <span className="mono muted">{c.chars} ký tự</span></header><p>{c.text}</p></article>
+                  ))}</div>
+              ) },
+              { id: "text", label: dirty ? "Nội dung •" : "Nội dung", content: tab === "text" || dirty
+                ? <DocEditor key={open} source={open} onDirty={setDirty} onSaved={saved} disabled={editBlock} />
+                : null },
+            ]} />
+          </>)}
         </div>
       </div>
+
+      <TrashCard refresh={trashKey} confirm={confirm} onRestored={(j) => { follow(j as Job | null); load(); loadCounts(); }} />
     </div>
   );
 }

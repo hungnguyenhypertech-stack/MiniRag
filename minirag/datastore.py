@@ -12,9 +12,16 @@ is saved as it is. A PDF or Word file is turned into Markdown first (one "# page
 page, Word headings become # headings), so the loader and the chunkers see plain text. A web page
 fetched from a URL is saved as .html.
 
+Editing a document
+------------------
+Every text type (.md, .txt, .html) can be opened, edited, renamed or moved to another folder from the
+app. Before a file is overwritten, its old version is copied to var/trash/<time>-edit/, so an edit can
+be undone from the trash like a delete.
+
 Removing a document
 -------------------
-The file is moved to var/trash/<time>/, not deleted, so a wrong click can be undone by moving it back.
+The file is moved to var/trash/<time>/, not deleted, so a wrong click can be undone: the trash list
+on the Dữ liệu screen puts it back where it was. Only "Xoá hẳn" in that list deletes for good.
 
 Golden set status
 -----------------
@@ -35,6 +42,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import time
@@ -46,7 +54,7 @@ from minirag.common import GOLDEN_DIR, PROJECT_DIR
 from minirag.evaluation.metrics import NO_EVIDENCE_CATEGORIES, evidence_pieces
 
 DATA_DIR = step01.DATA_DIR
-TRASH_DIR = PROJECT_DIR / "var" / "trash"
+TRASH_DIR = Path(os.getenv("MINIRAG_TRASH_DIR") or PROJECT_DIR / "var" / "trash").resolve()
 SNAPSHOT_FILE = GOLDEN_DIR / "data_snapshot.json"
 # The golden set the app's eval runs use (api/routes/evals.py, eval_cli.py).
 PRIMARY_GOLDEN = "golden_set_all_vi.json"
@@ -225,6 +233,97 @@ def import_url(url: str, folder: str | None = None, overwrite: bool = False) -> 
     return {**saved, "url": url}
 
 
+# --- Reading and editing ----------------------------------------------------------------------
+
+def read_document(source: str) -> dict:
+    """The raw text of a document (HTML stays HTML: that is what the file holds)."""
+    path = path_of(source)
+    if not path.is_file():
+        raise DataError(f"Không có file {source}.", 404)
+    if path.suffix.lower() not in SAVED_AS_IS:
+        raise DataError("App chỉ mở được file văn bản (.md, .txt, .html).")
+    data = path.read_bytes()
+    if len(data) > MAX_BYTES:
+        raise DataError(f"File lớn hơn {MAX_BYTES // 1024 // 1024} MB, app không mở để sửa.")
+    stat = path.stat()
+    return {"source": source, "text": data.decode("utf-8", errors="replace"), "type": path.suffix.lower().lstrip("."),
+            "bytes": stat.st_size, "sha1": _sha1(data),
+            "modified": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(stat.st_mtime))}
+
+
+def _stamp(kind: str = "") -> Path:
+    """A new folder in the trash: var/trash/20261221-153000[-edit] (a suffix when the second is taken)."""
+    base = time.strftime("%Y%m%d-%H%M%S") + (f"-{kind}" if kind else "")
+    folder, n = TRASH_DIR / base, 2
+    while folder.exists():
+        folder, n = TRASH_DIR / f"{base}-{n}", n + 1
+    return folder
+
+
+def _keep_old_version(path: Path) -> str:
+    """Copy a file into the trash before it is overwritten. Returns the trash path."""
+    target = _stamp("edit") / path.relative_to(DATA_DIR.resolve())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, target)
+    return target.relative_to(TRASH_DIR).as_posix()
+
+
+def _drop_empty_folders(folder: Path) -> None:
+    """Remove folders left empty, up to (never including) data/."""
+    while folder != DATA_DIR.resolve() and folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+        folder = folder.parent
+
+
+def write_document(source: str, text: str, new_source: str | None = None, expected_sha1: str | None = None) -> dict:
+    """Save edited text, and rename or move the file when new_source differs.
+
+    expected_sha1 is the sha1 the editor read: when the file changed on disk since then (another tab,
+    an editor outside the app), the save is refused instead of overwriting that change."""
+    path = path_of(source)
+    if not path.is_file():
+        raise DataError(f"Không có file {source}.", 404)
+    data = text.replace("\r\n", "\n").encode("utf-8")
+    if not text.strip():
+        raise DataError("Nội dung rỗng. Muốn bỏ tài liệu thì dùng nút xoá.")
+    if len(data) > MAX_BYTES:
+        raise DataError(f"Nội dung lớn hơn {MAX_BYTES // 1024 // 1024} MB.")
+    if expected_sha1 and _sha1(path.read_bytes()) != expected_sha1:
+        raise DataError("File đã bị sửa ở nơi khác sau khi bạn mở nó. Tải lại nội dung rồi sửa tiếp.", 409)
+    target = path
+    if new_source and new_source.strip() and new_source.strip() != source:
+        parts = unicodedata.normalize("NFC", new_source.strip()).replace("\\", "/").split("/")
+        name = clean_name(parts[-1])
+        folder = clean_folder("/".join(parts[:-1]))
+        if not name or not Path(name).stem:
+            raise DataError("Tên file mới không hợp lệ.")
+        if Path(name).suffix.lower() not in SAVED_AS_IS:
+            raise DataError(f"Tên mới phải có đuôi {', '.join(sorted(SAVED_AS_IS))}.")
+        target = path_of(f"{folder}/{name}" if folder else name)
+        if target.exists() and target != path:
+            raise DataError(f"Đã có file {target.relative_to(DATA_DIR.resolve()).as_posix()}.", 409)
+    old = path.read_bytes()
+    changed = old != data
+    backup = _keep_old_version(path) if changed else None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    if target != path:
+        path.unlink()
+        _drop_empty_folders(path.parent)
+    return {"source": target.relative_to(DATA_DIR.resolve()).as_posix(), "old_source": source,
+            "changed": changed, "moved": target != path, "backup": backup}
+
+
+def create_document(name: str, folder: str | None, text: str, overwrite: bool = False) -> dict:
+    """A new document written in the app. A name without a known suffix becomes .md."""
+    name = clean_name(name)
+    if name and Path(name).suffix.lower() not in SAVED_AS_IS:
+        name += ".md"
+    if not text.strip():
+        raise DataError("Nội dung rỗng.")
+    return save_document(name, text.replace("\r\n", "\n").encode("utf-8"), folder, overwrite)
+
+
 # --- Removing ------------------------------------------------------------------------------
 
 def remove_document(source: str) -> dict:
@@ -232,15 +331,85 @@ def remove_document(source: str) -> dict:
     path = path_of(source)
     if not path.is_file():
         raise DataError(f"Không có file {source}.", 404)
-    target = TRASH_DIR / time.strftime("%Y%m%d-%H%M%S") / path.relative_to(DATA_DIR.resolve())
+    target = _stamp() / path.relative_to(DATA_DIR.resolve())
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(path), str(target))
-    # Drop folders left empty (never data/ itself).
-    parent = path.parent
-    while parent != DATA_DIR.resolve() and parent.is_dir() and not any(parent.iterdir()):
-        parent.rmdir()
-        parent = parent.parent
-    return {"source": source, "trash": target.relative_to(PROJECT_DIR).as_posix()}
+    _drop_empty_folders(path.parent)
+    return {"source": source, "trash": _shown(target)}
+
+
+def _shown(path: Path) -> str:
+    """A trash path as the app shows it: var/trash/... when it is inside the project."""
+    return path.relative_to(PROJECT_DIR).as_posix() if path.is_relative_to(PROJECT_DIR) else str(path)
+
+
+# --- The trash ---------------------------------------------------------------------------------
+
+def _trash_path(item: str) -> Path:
+    path = (TRASH_DIR / item).resolve()
+    if not path.is_relative_to(TRASH_DIR) or len(path.relative_to(TRASH_DIR).parts) < 2:
+        raise DataError("Đường dẫn nằm ngoài thùng rác.")
+    return path
+
+
+def trash_items() -> list[dict]:
+    """Every file in the trash, newest first: deleted documents and old versions kept by an edit."""
+    out = []
+    if not TRASH_DIR.is_dir():
+        return out
+    for folder in sorted((p for p in TRASH_DIR.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True):
+        match = re.match(r"(\d{8})-(\d{6})(?:-(edit))?", folder.name)
+        when = (time.strftime("%Y-%m-%dT%H:%M:%S", time.strptime(match.group(1) + match.group(2), "%Y%m%d%H%M%S"))
+                if match else None)
+        for path in sorted(folder.rglob("*")):
+            if not path.is_file() or path.name == ".DS_Store":
+                continue
+            source = path.relative_to(folder).as_posix()
+            out.append({"item": path.relative_to(TRASH_DIR).as_posix(), "source": source,
+                        "kind": "old_version" if match and match.group(3) else "deleted", "at": when,
+                        "bytes": path.stat().st_size, "exists": (DATA_DIR / source).exists()})
+    return out
+
+
+def restore(item: str, overwrite: bool = False) -> dict:
+    """Put a trashed file back at its old place in data/. When a file is there now, overwrite=True
+    keeps that file as an old version in the trash first."""
+    path = _trash_path(item)
+    if not path.is_file():
+        raise DataError("Không còn file này trong thùng rác.", 404)
+    folder = TRASH_DIR / path.relative_to(TRASH_DIR).parts[0]
+    source = path.relative_to(folder).as_posix()
+    target = path_of(source)
+    backup = None
+    if target.exists():
+        if not overwrite:
+            raise DataError(f"data/{source} đang có file khác. Chọn ghi đè nếu muốn thay nó bằng bản trong thùng rác.", 409)
+        backup = _keep_old_version(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(path), str(target))
+    _drop_empty_trash(path.parent)
+    return {"source": source, "backup": backup}
+
+
+def _drop_empty_trash(folder: Path) -> None:
+    while folder != TRASH_DIR and folder.is_relative_to(TRASH_DIR) and folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+        folder = folder.parent
+
+
+def purge(item: str | None = None) -> int:
+    """Delete for good: one trash file, or (item=None) the whole trash. Returns the files deleted."""
+    if item is None:
+        files = [p for p in TRASH_DIR.rglob("*") if p.is_file()] if TRASH_DIR.is_dir() else []
+        if TRASH_DIR.is_dir():
+            shutil.rmtree(TRASH_DIR)
+        return len(files)
+    path = _trash_path(item)
+    if not path.is_file():
+        raise DataError("Không còn file này trong thùng rác.", 404)
+    path.unlink()
+    _drop_empty_trash(path.parent)
+    return 1
 
 
 # --- Golden set status ------------------------------------------------------------------------

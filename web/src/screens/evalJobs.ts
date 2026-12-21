@@ -50,7 +50,8 @@ export async function restore() {
   restored = true;
   try {
     const d = await getJSON<{ jobs: Job[] }>("/api/jobs");
-    const running = d.jobs.find((j) => j.status === "running" && j.kind !== "index");  // index jobs belong to Dữ liệu
+    // Index and graph jobs belong to Dữ liệu, question generation to Golden set.
+    const running = d.jobs.find((j) => j.status === "running" && (j.kind === "eval" || j.kind === "multiturn"));
     if (running) { job = running; emit(); poll(); }
   } catch { /* the API is not up yet */ }
 }

@@ -55,7 +55,8 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "Qwen/Qwen3-Embedding-0.6B")
 # Its built-in default is small (2048 or 4096 depending on the version), so we set it.
 ANSWER_NUM_CTX = int(os.getenv("ANSWER_NUM_CTX", "8192"))
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+# MINIRAG_DATA_DIR points the app at another folder (a test copy, or a second app instance).
+DATA_DIR = Path(os.getenv("MINIRAG_DATA_DIR") or Path(__file__).resolve().parent.parent / "data").resolve()
 
 # Folders in data/ whose name starts with "_" hold test files, for example
 # data/_test/injection.html (a lesson with a hidden prompt-injection line).

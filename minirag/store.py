@@ -64,7 +64,7 @@ from qdrant_client import QdrantClient, models
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 DASHBOARD_URL = QDRANT_URL.rstrip("/") + "/dashboard"
 # Thư mục dự phòng khi không có server (local mode).
-LOCAL_DIR = Path(__file__).resolve().parent.parent / "qdrant_local"
+LOCAL_DIR = Path(os.getenv("MINIRAG_QDRANT_LOCAL_DIR") or Path(__file__).resolve().parent.parent / "qdrant_local")
 
 # Gửi/đọc theo lô cho nhẹ.
 BATCH = 256

@@ -1,4 +1,4 @@
-.data-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:stretch}
+.data-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px;align-items:stretch}
 .data-top .info-card{min-width:0}
 .data-top .info-card p{overflow-wrap:anywhere}
 .data-top a.mono{color:var(--ux-accent)}
@@ -40,3 +40,52 @@
 .data-row>button:first-child{flex-wrap:wrap;row-gap:2px}
 .data-row>button:first-child>span{flex-basis:100%}
 .data-row>button:first-child .data-graph{margin-left:auto}
+
+/* Document editor, "Viết mới", trash, collections, build menus */
+.data-doc-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:12px}
+.data-doc-head .grow,.doc-foot .grow,.data-trash li .grow{flex:1}
+.data-doc-head b{overflow-wrap:anywhere}
+.data-chunks article{padding:10px 0;border-bottom:1px solid var(--ux-line);font-size:13px}
+.data-chunks p{margin:6px 0 0;white-space:pre-wrap;line-height:1.55}
+.doc-edit,.data-write{display:flex;flex-direction:column;gap:10px}
+.doc-path{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--ux-ink-2)}
+.doc-path .select{width:100%}
+.doc-text{width:100%;min-height:44vh;padding:12px 14px;border:0;border-radius:12px;background:var(--ux-surface-2);box-shadow:inset 0 0 0 1px var(--ux-line-2);color:var(--ux-ink);font-family:var(--app-mono);font-size:12.5px;line-height:1.6;resize:vertical;tab-size:2}
+.doc-text.small{min-height:220px}
+.doc-text:focus-visible{outline:2px solid var(--ux-accent);outline-offset:1px}
+.doc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
+.data-write .select{width:100%}
+.data-cols{font-size:12px}
+.data-cols ul{list-style:none;margin:8px 0 6px;padding:0;display:flex;flex-direction:column;gap:4px}
+.data-cols li{display:flex;align-items:center;gap:8px;min-height:30px}
+.data-cols li .mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.data-cols .data-del,.data-trash .data-del{flex:none;width:30px;height:30px;padding:0;display:grid;place-items:center;border:0;border-radius:9px;background:none;color:var(--ux-ink-3);cursor:pointer;transition:background .2s,color .2s}
+.data-cols .data-del:hover,.data-trash .data-del:hover{background:color-mix(in srgb,var(--ux-danger) 12%,transparent);color:var(--ux-danger)}
+.data-cols p{margin:4px 0 0}
+.data-menu,.info-card .data-menu{position:relative;padding:0;border-radius:0;background:none}
+.data-menu>summary{list-style:none;cursor:pointer}
+.data-menu>summary::-webkit-details-marker{display:none}
+.data-menu[open]>summary{box-shadow:0 0 0 1px var(--ux-accent)}
+.data-menu>div{position:absolute;z-index:20;left:0;bottom:calc(100% + 6px);width:280px;padding:6px;border-radius:14px;background:var(--ux-surface);box-shadow:0 0 0 1px var(--ux-line-2),0 18px 40px -16px var(--ux-shadow-strong);display:flex;flex-direction:column;gap:2px}
+.data-menu>div button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:0;border-radius:10px;background:none;color:var(--ux-ink);text-align:left;cursor:pointer}
+.data-menu>div button:hover,.data-menu>div button:focus-visible{background:var(--ux-surface-2)}
+.data-menu>div button small{color:var(--ux-ink-3);font-size:11.5px}
+.data-menu>div button:disabled{opacity:.4;cursor:default}
+.data-graph-built p{margin:0 0 6px}
+.data-chips{display:flex;flex-wrap:wrap;gap:4px}
+.data-chips .pill{height:22px;font-size:11px}
+.data-acts a.btn{text-decoration:none}
+.data-golden a.mono{color:var(--ux-ink);text-decoration:none}
+.data-golden a.mono:hover{text-decoration:underline}
+.data-trash>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}
+.data-trash>summary::-webkit-details-marker{display:none}
+.data-trash>summary b{font-size:15px}
+.data-trash ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.data-trash li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 0;border-bottom:1px solid var(--ux-line);font-size:12.5px}
+.data-trash li .mono{overflow-wrap:anywhere}
+.data-trash li .btn{height:28px;padding:0 10px;font-size:12px}
+@media (max-width:760px){.data-menu>div{width:min(280px,80vw)}}
+.data-menu:not([open])>div{display:none}
+.data-trash>summary{flex-wrap:wrap}
+.data-trash>summary .mono{min-width:0;overflow-wrap:anywhere}
+@media (max-width:760px){.data-menu>div{left:auto;right:-60px}}

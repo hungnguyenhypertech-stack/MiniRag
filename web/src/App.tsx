@@ -10,6 +10,7 @@ import { newConversation } from "./screens/chatStore";
 import { startJob } from "./screens/evalJobs";
 import { Data } from "./screens/Data";
 import { Eval } from "./screens/Eval";
+import { GoldenBuilder } from "./screens/GoldenBuilder";
 import { refreshGolden, useGolden } from "./screens/golden";
 import { Agents, HealthPage } from "./screens/Info";
 import { RunDetail } from "./screens/RunDetail";
@@ -24,6 +25,7 @@ const groups = (dataBadge?: string): NavGroup[] => [
       { to: "/eval", label: "Đánh giá", icon: icons.eval },
       { to: "/agents", label: "Agent", icon: icons.agents },
       { to: "/data", label: "Dữ liệu", icon: icons.docs, badge: dataBadge },
+      { to: "/golden", label: "Golden set", icon: icons.golden },
       { to: "/health", label: "Tình trạng", icon: icons.health },
     ],
   },
@@ -35,7 +37,8 @@ const TITLES: [RegExp, string, string][] = [
   [/^\/runs/, "Nhật ký chạy", "MiniRag"],
   [/^\/eval/, "Đánh giá", "MiniRag"],
   [/^\/agents/, "Các bước của agent", "MiniRag"],
-  [/^\/data/, "Dữ liệu và golden set", "MiniRag"],
+  [/^\/data/, "Dữ liệu, vector DB và graph", "MiniRag"],
+  [/^\/golden/, "Tạo và sửa golden set", "Dữ liệu"],
   [/^\/health/, "Tình trạng hệ thống", "MiniRag"],
 ];
 
@@ -80,6 +83,7 @@ export default function App() {
             <Route path="/eval" element={<Eval />} />
             <Route path="/agents" element={<Agents />} />
             <Route path="/data" element={<Data />} />
+            <Route path="/golden" element={<GoldenBuilder />} />
             <Route path="/knowledge" element={<Navigate to="/data" replace />} />
             <Route path="/health" element={<HealthPage />} />
             {/* Links from before the screens moved out of /studio/ */}
