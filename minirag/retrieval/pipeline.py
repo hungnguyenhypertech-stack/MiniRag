@@ -144,10 +144,11 @@ def cached_reading_order(index):
         index.reading_order = reading_order(index.chunks)
     return index.reading_order
 
-def retrieve(question, store, index, reranker, candidates: int, rrf_k: int, k: int):
+def retrieve(question, store, index, reranker, candidates: int, rrf_k: int, k: int, graph=None):
     """Hybrid search lấy ứng viên, rồi rerank (nếu có), giữ top k. Giống trang 04.
-    Trả về danh sách (chunk, nhãn điểm dạng chữ), ví dụ "rerank 0.812"."""
-    found, _ = retrieve_with_threshold(question, store, index, reranker, candidates, rrf_k, k)
+    Trả về danh sách (chunk, nhãn điểm dạng chữ), ví dụ "rerank 0.812".
+    graph (bài 11, tuỳ chọn): thêm graph search làm danh sách ứng viên thứ ba."""
+    found, _ = retrieve_with_threshold(question, store, index, reranker, candidates, rrf_k, k, graph=graph)
     return found
 
 def retrieve_with_threshold(question, store, index, reranker, candidates: int, rrf_k: int, k: int,

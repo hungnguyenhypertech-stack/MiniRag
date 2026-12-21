@@ -7,7 +7,7 @@ import { AnswerTurn } from "../lucian/AnswerTurn";
 import { CitedAnswer } from "../lucian/CitedAnswer";
 import { PromptBox } from "../lucian/PromptBox";
 import { Switch } from "../lucian/Switch";
-import { ask, hydrate, listConversations, load, newConversation, rate, setProfile, setWebSearch, stop, useChat, type ConversationSummary, type Turn } from "./chatStore";
+import { ask, hydrate, listConversations, load, newConversation, rate, setGraphSearch, setProfile, setWebSearch, stop, useChat, type ConversationSummary, type Turn } from "./chatStore";
 import { nextNode, nodeLabel, plain, secs } from "./nodes";
 import "./chat.css";
 
@@ -39,7 +39,7 @@ function rows(t: Turn): StepRow[] {
 }
 
 export function Chat() {
-  const { turns, profile, webSearch, loading, conversationId } = useChat();
+  const { turns, profile, webSearch, graphSearch, loading, conversationId } = useChat();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [examples, setExamples] = useState<string[]>([]);
   const [history, setHistory] = useState<ConversationSummary[] | null>(null);
@@ -72,6 +72,8 @@ export function Chat() {
       </label>
       <Switch label="Tìm trên web" checked={webSearch} onChange={setWebSearch} disabled={busy}
         title="Khi tài liệu không có câu trả lời, agent tìm trên web (DuckDuckGo, Google, Bing) và trả lời kèm link nguồn. Câu hỏi sẽ được gửi tới các trang tìm kiếm." />
+      <Switch label="Graph search" checked={graphSearch} onChange={setGraphSearch} disabled={busy}
+        title="Thêm graph search (GraphRAG) làm danh sách ứng viên thứ ba cạnh vector và BM25, trước khi rerank. Chỉ các tài liệu đã trích xuất graph (xem màn Dữ liệu) mới được graph tìm tới. Lúc hỏi không gọi thêm LLM." />
       <button type="button" className="btn ghost" aria-expanded={!!history} onClick={toggleHistory}>Lịch sử chat</button>
       {turns.length ? (
         <button type="button" className="btn ghost" disabled={busy} onClick={() => { newConversation(); setHistory(null); }}>
@@ -79,7 +81,7 @@ export function Chat() {
         </button>
       ) : null}
     </>
-  ), [profile, profiles, busy, turns.length, history, webSearch]);
+  ), [profile, profiles, busy, turns.length, history, webSearch, graphSearch]);
 
   const historyPanel = history ? (
     <div className="card chat-history" role="dialog" aria-label="Lịch sử chat">

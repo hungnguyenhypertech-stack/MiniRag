@@ -25,6 +25,11 @@ type Overview = {
 type Saved = { source: string; converted: boolean; url?: string };
 type ChangeResult = { saved?: Saved[]; errors?: { file: string; error: string; status: number }[]; job: Job | null };
 type Chunk = { n: number; section: string; chars: number; text: string };
+type GraphState = "full" | "partial" | "none";
+type GraphDoc = { source: string; chunks: number; extracted: number; entities: number; state: GraphState };
+type GraphOverview = { model: string; strategy: string; chunks: number; extracted: number; documents: GraphDoc[]; job: Job | null };
+const GRAPH_LABEL: Record<GraphState, string> = { full: "Đã vào graph", partial: "Một phần", none: "Chưa có graph" };
+const GRAPH_PILL: Record<GraphState, string> = { full: "ok", partial: "warn", none: "" };
 
 const API_DOWN = "Không lấy được dữ liệu từ API. Bạn kiểm tra ./start_app.sh còn chạy không.";
 const INDEX = {
@@ -75,7 +80,11 @@ export function Data() {
   const [chunks, setChunks] = useState<Chunk[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [filter, setFilter] = useState("");
+  const [graph, setGraph] = useState<GraphOverview | null>(null);
+  const [graphJob, setGraphJob] = useState<Job | null>(null);
+  const [graphFilter, setGraphFilter] = useState<"" | GraphState>("");
   const timer = useRef(0);
+  const graphTimer = useRef(0);
 
   const load = () => getJSON<Overview>("/api/data/overview").then((d) => {
     setData(d); setError(""); setGoldenStatus(d.golden);
@@ -84,7 +93,40 @@ export function Data() {
   const loadCounts = () => getJSON<{ documents: { source: string; chunks: number }[] }>("/api/kb/documents")
     .then((d) => setCounts(Object.fromEntries(d.documents.map((x) => [x.source, x.chunks])))).catch(() => {});
 
-  useEffect(() => { load(); loadCounts(); return () => clearInterval(timer.current); }, []);
+  const loadGraph = () => getJSON<GraphOverview>("/api/data/graph").then((g) => {
+    setGraph(g);
+    if (g.job && g.job.status === "running") followGraph(g.job);
+  }).catch(() => {});
+
+  useEffect(() => { load(); loadCounts(); loadGraph(); return () => { clearInterval(timer.current); clearInterval(graphTimer.current); }; }, []);
+
+  function followGraph(j: Job) {
+    setGraphJob(j);
+    clearInterval(graphTimer.current);
+    graphTimer.current = window.setInterval(async () => {
+      try {
+        const now = await getJSON<Job>(`/api/jobs/${j.job_id}`);
+        setGraphJob(now);
+        if (now.log.length) getJSON<GraphOverview>("/api/data/graph").then(setGraph).catch(() => {});
+        if (now.status !== "running") {
+          clearInterval(graphTimer.current);
+          toast(now.status === "done" ? "Trích xuất graph đã dừng hoặc chạy xong" : "Trích xuất graph bị lỗi, xem log", { error: now.status !== "done" });
+          loadGraph();
+        }
+      } catch { clearInterval(graphTimer.current); }
+    }, 3000);
+  }
+
+  async function extractGraph(sources: string[] | null) {
+    try { followGraph((await postJSON<{ job: Job }>("/api/data/graph/extract", { sources })).job); }
+    catch (e) { toast(detail(String((e as Error).message).replace(/^\d+ [^:]*: /, "")), { error: true }); }
+  }
+
+  async function stopGraph() {
+    if (!graphJob) return;
+    try { setGraphJob(await postJSON<Job>(`/api/jobs/${graphJob.job_id}/stop`, {})); toast("Sẽ dừng sau chunk đang chạy"); }
+    catch (e) { toast((e as Error).message, { error: true }); }
+  }
 
   function follow(j: Job | null) {
     if (!j) return;
@@ -175,12 +217,14 @@ export function Data() {
     return () => { current = false; };
   }, [open]);
 
+  const graphOf = useMemo(() => new Map((graph?.documents ?? []).map((d) => [d.source, d])), [graph]);
   const groups = useMemo(() => {
     const out = new Map<string, FileRow[]>();
     (data?.files ?? []).filter((f) => !filter || f.source.toLowerCase().includes(filter.toLowerCase()))
+      .filter((f) => !graphFilter || (f.loaded && (graphOf.get(f.source)?.state ?? "none") === graphFilter))
       .forEach((f) => out.set(f.folder, [...(out.get(f.folder) ?? []), f]));
     return [...out.entries()];
-  }, [data, filter]);
+  }, [data, filter, graphFilter, graphOf]);
 
   if (error) return <div className="page"><p className="eval-error">{error}</p></div>;
   if (!data) return <div className="page muted">Đang tải...</div>;
@@ -231,6 +275,26 @@ export function Data() {
         </article>
 
         <article className="card info-card">
+          {(() => {
+            const docs = graph?.documents ?? [];
+            const full = docs.filter((d) => d.state === "full").length, partial = docs.filter((d) => d.state === "partial").length;
+            const state: GraphState = !graph || !graph.extracted ? "none" : graph.extracted === graph.chunks ? "full" : "partial";
+            const running = graphJob?.status === "running";
+            return (<>
+              <header><b>Graph (GraphRAG)</b><span className={"pill " + (running ? "warn" : GRAPH_PILL[state])}>{running ? "Đang trích xuất" : state === "full" ? "Đầy đủ" : state === "partial" ? "Một phần" : "Chưa có"}</span></header>
+              <p>{graph ? <><b>{graph.extracted}/{graph.chunks}</b> chunk đã vào graph · {full} tài liệu đầy đủ, {partial} một phần, {docs.length - full - partial} chưa có.</> : "Đang tải..."}</p>
+              <p className="muted">Công tắc Graph search ở màn Hỏi đáp chỉ tìm tới được các chunk đã vào graph. Mỗi chunk tốn một lần gọi {graph?.model ?? "LLM"} (khoảng 11 giây), làm một lần rồi lưu cache.</p>
+              {graphJob ? <pre className="data-log">{graphJob.log.slice(-4).join("\n") || "..."}</pre> : null}
+              <div className="data-acts">
+                {running
+                  ? <button className="btn ghost" type="button" disabled={!!(graphJob as Job & { stop?: boolean })?.stop} onClick={stopGraph}>Dừng</button>
+                  : <button className="btn ghost" type="button" disabled={!graph || graph.extracted === graph.chunks || job?.status === "running"} onClick={() => extractGraph(null)}>Trích xuất phần còn thiếu</button>}
+              </div>
+            </>);
+          })()}
+        </article>
+
+        <article className="card info-card">
           <header><b>Golden set</b><span className={"pill " + STATE_PILL[g.state]}>{STATE_LABEL[g.state]}</span></header>
           <p className="muted">Kiểm tra lần cuối: {when(g.verified_at)}{g.changes.no_snapshot ? " (chưa có)" : ""}</p>
           <ul className="data-golden">
@@ -267,6 +331,12 @@ export function Data() {
       <div className="kb">
         <div className="card kb-list data-list">
           <input className="select data-filter" value={filter} placeholder="Lọc theo tên..." onChange={(e) => setFilter(e.target.value)} aria-label="Lọc tài liệu" />
+          <select className="select data-filter" value={graphFilter} onChange={(e) => setGraphFilter(e.target.value as "" | GraphState)} aria-label="Lọc theo graph">
+            <option value="">Mọi tài liệu</option>
+            <option value="full">Đã vào graph</option>
+            <option value="partial">Vào graph một phần</option>
+            <option value="none">Chưa có graph</option>
+          </select>
           {groups.map(([dir, files]) => (
             <div key={dir}><h4>{dir || "data/"}</h4>
               {files.map((f) => (
@@ -275,6 +345,11 @@ export function Data() {
                     title={f.loaded ? f.source : "Thư mục bắt đầu bằng _ chỉ được nạp khi .env có RAG_INCLUDE_TEST_DATA=1"}>
                     <span>{f.file}</span>
                     <small>{f.loaded ? `${counts[f.source] ?? "–"} chunk · ${size(f.bytes)}` : "không nạp"}</small>
+                    {f.loaded && graphOf.get(f.source) ? (() => {
+                      const gd = graphOf.get(f.source)!;
+                      return <small className={"data-graph " + gd.state} title={`${GRAPH_LABEL[gd.state]}: ${gd.extracted}/${gd.chunks} chunk, ${gd.entities} entity`}>
+                        <span className="dot" aria-hidden="true" />graph {gd.extracted}/{gd.chunks}</small>;
+                    })() : null}
                   </button>
                   <button type="button" className="data-del" aria-label={`Bỏ ${f.file}`} title="Chuyển vào thùng rác" onClick={() => remove(f)}>
                     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>
@@ -285,6 +360,17 @@ export function Data() {
           ))}
         </div>
         <div className="card kb-chunks">
+          {open && graphOf.get(open) ? (() => {
+            const gd = graphOf.get(open)!;
+            return (
+              <div className="data-graph-head">
+                <span className={"pill " + GRAPH_PILL[gd.state]}>{GRAPH_LABEL[gd.state]}</span>
+                <span className="muted">{gd.extracted}/{gd.chunks} chunk đã vào graph, {gd.entities} entity</span>
+                {gd.state !== "full" ? <button className="btn ghost" type="button" disabled={graphJob?.status === "running" || job?.status === "running"}
+                  onClick={() => extractGraph([open])}>Trích xuất graph cho tài liệu này</button> : null}
+              </div>
+            );
+          })() : null}
           {!open ? <p className="muted">Chọn một tài liệu để xem các chunk của nó, đúng như agent nhìn thấy khi tìm.</p>
             : chunks === null ? <p className="muted">Đang chia chunk...</p>
             : chunks.length === 0 ? <p className="muted">Tài liệu này chưa có chunk. Bấm Cập nhật index rồi xem lại.</p>

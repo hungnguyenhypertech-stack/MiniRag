@@ -66,7 +66,7 @@ def pipeline_settings(profile: dict) -> dict:
     """The part of a profile that decides the pipeline (what the run hash is computed from)."""
     keys = ("embedding", "reranker", "strategy", "size", "overlap", "tokenizer", "candidates", "rrf_k", "k",
             "provider", "model", "grader", "hyde", "step_back", "decompose", "max_retries", "max_queries",
-            "threshold")
+            "threshold", "graph_search")
     return {k: profile.get(k) for k in keys}
 
 
@@ -119,13 +119,51 @@ def reranker(model_name: str | None):
     return _cached(("reranker", model_name), lambda: load_cross_encoder(model_name, max_length=512))
 
 
+def _graph_stamp() -> tuple:
+    """Changes whenever the extraction cache grows, so the graph is built again with the new chunks."""
+    from minirag import graphrag
+
+    path = graphrag.EXTRACT_CACHE
+    return (path.stat().st_size, path.stat().st_mtime) if path.exists() else (0, 0)
+
+
+def graph_index(profile: dict):
+    """The entity graph of lesson 11 (minirag/graphrag.py) for a profile's chunks, built from the
+    extraction cache (no LLM call). Only chunks that were extracted are in the graph."""
+    from minirag import graphrag
+
+    key = ("graphindex", profile["embedding"], profile["strategy"], profile["size"], profile["overlap"],
+           _graph_stamp())
+
+    def build():
+        with _lock:  # drop graphs built from an older cache
+            for old in [k for k in _cache if k[0] == "graphindex" and k != key]:
+                del _cache[old]
+        parts = chunks(profile["strategy"], profile["size"], profile["overlap"])
+        graph = graphrag.build_graph(parts)
+        return graphrag.GraphIndex(graph, parts, embeddings(profile["embedding"]), profile["embedding"])
+    return _cached(key, build)
+
+
+class LiveGraph:
+    """What the agent gets as ctx["graph"]: asks engine.graph_index() at every search, so a question
+    asked after an extraction job uses the bigger graph without rebuilding the agent."""
+
+    def __init__(self, profile: dict):
+        self.profile = profile
+
+    def search(self, question: str, k: int = 20, hops: int = 1):
+        return graph_index(self.profile).search(question, k=k, hops=hops)
+
+
 def agent_setup(profile: dict) -> dict:
     """The ctx dict build_graph() expects: the same keys eval_cli.run_agentic and page 07 pass."""
     return {"store": vector_store(profile), "index": bm25(profile), "reranker": reranker(profile["reranker"]),
             "candidates": profile["candidates"], "rrf_k": profile["rrf_k"], "k": profile["k"],
             "provider": profile["provider"], "model": profile["model"], "max_retries": profile["max_retries"],
             "max_queries": profile["max_queries"], "threshold": profile["threshold"], "grader": profile["grader"],
-            "hyde": profile["hyde"], "step_back": profile["step_back"], "decompose": profile["decompose"]}
+            "hyde": profile["hyde"], "step_back": profile["step_back"], "decompose": profile["decompose"],
+            "graph": LiveGraph(profile) if profile.get("graph_search") else None}
 
 
 def agent(profile: dict):
@@ -156,7 +194,7 @@ def warm(profile: dict) -> dict:
 
 
 # What depends on the files in data/ (the models do not, so they stay loaded).
-DATA_KINDS = ("docs", "chunks", "store", "bm25", "graph")
+DATA_KINDS = ("docs", "chunks", "store", "bm25", "graph", "graphindex")
 
 
 def forget_data() -> None:

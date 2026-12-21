@@ -176,6 +176,15 @@ def get_job(job_id: str):
     return job
 
 
+@router.post("/jobs/{job_id}/stop")
+def stop_job(job_id: str):
+    """Stop a job that runs inside the API (graph extraction) after its current step."""
+    job = jobs.request_stop(job_id)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    return job
+
+
 @router.get("/golden")
 def golden():
     items = load_golden_set(GOLDEN)

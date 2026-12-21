@@ -38,6 +38,8 @@ class ChatRequest(BaseModel):
     profile: str | None = Field(default=None, description="name in config/profiles.toml, default 'default'")
     conversation_id: str | None = None
     web_search: bool = Field(default=False, description="search the web when the documents have no answer")
+    graph_search: bool | None = Field(default=None, description="lesson 11 graph search as a third candidate list; "
+                                                               "None = the profile's setting")
 
 
 def _run_graph(req: ChatRequest, emit) -> None:
@@ -51,7 +53,8 @@ def _run_graph(req: ChatRequest, emit) -> None:
     emit("run", {"run_id": run_id, "conversation_id": conversation_id})
     locked = False
     try:
-        name, profile = engine.get_profile(req.profile)
+        overrides = None if req.graph_search is None else {"graph_search": req.graph_search}
+        name, profile = engine.get_profile(req.profile, overrides)
         settings = engine.pipeline_settings(profile)
         if not _run_lock.acquire(blocking=False):
             emit("status", {"text": "Đang chờ câu hỏi trước chạy xong..."})

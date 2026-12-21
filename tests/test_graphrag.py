@@ -136,3 +136,24 @@ def test_zero_graph_walks_from_vector_seeds(tmp_path, monkeypatch):
     only_seeds, _ = index.search("PageRank", k=4, hops=0, seeds=2)
     assert len(only_seeds) == 2
     assert index.clusters(min_size=1)
+
+
+def test_extract_all_stops_between_chunks_and_resumes(tmp_path, monkeypatch):
+    """The app's Dừng button: should_stop() is asked before every chunk; what is done stays cached."""
+    monkeypatch.setattr(gr, "EXTRACT_CACHE", tmp_path / "cache.jsonl")
+
+    class FakeLLM:
+        calls = 0
+
+        def invoke(self, messages):
+            FakeLLM.calls += 1
+            return type("R", (), {"text": '{"entities": [{"name": "PageRank"}], "relations": []}'})()
+
+    asked = []
+    stats = gr.extract_all(CHUNKS, FakeLLM(), MODEL, should_stop=lambda: asked.append(1) or len(asked) > 2)
+    assert stats == {**stats, "extracted": 2, "todo": 4, "stopped": True}
+    assert FakeLLM.calls == 2 and len(gr.missing_chunks(CHUNKS, MODEL)) == 2
+    again = gr.extract_all(CHUNKS, FakeLLM(), MODEL)
+    assert again["extracted"] == 2 and not again["stopped"] and not gr.missing_chunks(CHUNKS, MODEL)
+    status = gr.status_by_source(CHUNKS, MODEL)
+    assert status[""] == {"chunks": 4, "extracted": 4, "entities": 4}

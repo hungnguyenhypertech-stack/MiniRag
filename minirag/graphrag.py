@@ -159,8 +159,9 @@ def extract_chunk(llm, chunk: Document) -> tuple[dict, str]:
     return parse_extraction(raw), raw
 
 
-def load_extract_cache(path: Path = EXTRACT_CACHE) -> dict[str, dict]:
+def load_extract_cache(path: Path | None = None) -> dict[str, dict]:
     """Read the cache: cache key -> record. A later line for the same key wins (a re-run)."""
+    path = path or EXTRACT_CACHE  # read at call time, so tests can point EXTRACT_CACHE elsewhere
     cache = {}
     if path.exists():
         with path.open(encoding="utf-8") as f:
@@ -175,8 +176,9 @@ def load_extract_cache(path: Path = EXTRACT_CACHE) -> dict[str, dict]:
     return cache
 
 
-def append_extract_cache(record: dict, path: Path = EXTRACT_CACHE) -> None:
+def append_extract_cache(record: dict, path: Path | None = None) -> None:
     """Add one line. Appending (instead of rewriting the file) makes a stopped run lose nothing."""
+    path = path or EXTRACT_CACHE
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -188,17 +190,23 @@ def missing_chunks(chunks: list[Document], model: str, cache: dict | None = None
     return [c for c in chunks if cache_key(c, model) not in cache]
 
 
-def extract_all(chunks: list[Document], llm, model: str, limit: int = 0, on_progress=None) -> dict:
+def extract_all(chunks: list[Document], llm, model: str, limit: int = 0, on_progress=None,
+                should_stop=None) -> dict:
     """Part 1 for many chunks. Skips chunks already in the cache, so you can stop and run it again.
 
     on_progress(done, total, chunk, seconds) is called after every chunk (the page draws a bar,
-    the terminal script prints a line). Returns a few numbers about the run.
+    the terminal script prints a line). should_stop() is asked before every chunk (the app's Dừng
+    button). Returns a few numbers about the run.
     """
     todo = missing_chunks(chunks, model)
     if limit:
         todo = todo[:limit]
-    started, errors = time.perf_counter(), 0
+    started, errors, stopped = time.perf_counter(), 0, False
+    done = 0
     for done, chunk in enumerate(todo, start=1):
+        if should_stop and should_stop():
+            done, stopped = done - 1, True
+            break
         t = time.perf_counter()
         try:
             result, raw = extract_chunk(llm, chunk)
@@ -215,7 +223,23 @@ def extract_all(chunks: list[Document], llm, model: str, limit: int = 0, on_prog
         })
         if on_progress:
             on_progress(done, len(todo), chunk, seconds)
-    return {"extracted": len(todo), "errors": errors, "seconds": round(time.perf_counter() - started, 1)}
+    return {"extracted": done, "todo": len(todo), "errors": errors, "stopped": stopped,
+            "seconds": round(time.perf_counter() - started, 1)}
+
+
+def status_by_source(chunks: list[Document], model: str = EXTRACT_MODEL, cache: dict | None = None) -> dict[str, dict]:
+    """For each document: how many of its chunks are in the graph (extracted without error) and how
+    many entities they gave. Used by the app's Dữ liệu screen."""
+    cache = load_extract_cache() if cache is None else cache
+    out: dict[str, dict] = {}
+    for chunk in chunks:
+        row = out.setdefault(chunk.metadata.get("source", ""), {"chunks": 0, "extracted": 0, "entities": 0})
+        row["chunks"] += 1
+        record = cache.get(cache_key(chunk, model))
+        if record and not record.get("error"):
+            row["extracted"] += 1
+            row["entities"] += len(record["entities"])
+    return out
 
 
 # =================================================================================================
@@ -365,8 +389,9 @@ def graph_stats(graph: nx.Graph) -> dict:
             "types": Counter(graph.nodes[n]["type"] for n in graph).most_common()}
 
 
-def export_graph(graph: nx.Graph, path: Path = GRAPH_EXPORT) -> Path:
+def export_graph(graph: nx.Graph, path: Path | None = None) -> Path:
     """Write the graph as node-link JSON (sets and Counters turned into lists), e.g. for Gephi."""
+    path = path or GRAPH_EXPORT
     def plain(value):
         if isinstance(value, (set, tuple)):
             return sorted(value) if isinstance(value, set) else list(value)
@@ -640,7 +665,8 @@ def community_prompt(graph: nx.Graph, community: dict, max_entities: int = 15, m
             .replace("{relations}", "\n".join(relation_lines) or "- (không có)"))
 
 
-def load_community_cache(path: Path = COMMUNITY_CACHE) -> dict:
+def load_community_cache(path: Path | None = None) -> dict:
+    path = path or COMMUNITY_CACHE
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 

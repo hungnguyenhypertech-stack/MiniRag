@@ -8,6 +8,8 @@ POST   /api/data/url                 {"url", "folder", "overwrite"} -> fetch a p
 DELETE /api/data/documents?source=   move one document to var/trash/, then reindex
 POST   /api/data/reindex             load data/ again and build the vector store + BM25 (background job)
 GET    /api/data/qdrant              mode, URL, dashboard link and the app's collections
+GET    /api/data/graph               lesson 11 graph: which documents are in the entity graph, chunk by chunk
+POST   /api/data/graph/extract       {"sources": [...] or null} -> LLM extraction of the missing chunks (job)
 GET    /api/golden/status            golden set status (also shown as a warning on the Đánh giá screen)
 POST   /api/golden/verify            "Đánh dấu đã cập nhật": record the documents as checked now
 
@@ -29,7 +31,7 @@ router = APIRouter(tags=["data"])
 
 def _guard() -> None:
     job = jobs.running()
-    if job and job["kind"] != "index":
+    if job and job["kind"] not in ("index", "graph"):  # extraction reads its own copy of the chunks
         raise HTTPException(409, f"Đang chạy {job['label']}. Chờ nó xong rồi mới sửa dữ liệu, để kết quả đo không lẫn "
                                  "tài liệu cũ và mới.")
 
@@ -73,8 +75,10 @@ def _reindex() -> dict | None:
 @router.post("/data/reindex")
 def reindex():
     _guard()
-    if jobs.running():
-        raise HTTPException(409, "Đang cập nhật index rồi.")
+    job = jobs.running()
+    if job:
+        raise HTTPException(409, "Đang cập nhật index rồi." if job["kind"] == "index" else
+                            f"Đang chạy {job['label']}. Chờ nó xong (hoặc bấm Dừng) rồi cập nhật index.")
     return {"job": _reindex()}
 
 
@@ -198,6 +202,67 @@ def overview():
     return {"files": datastore.files(), "folders": datastore.folders(), "upload_types": sorted(datastore.UPLOAD_TYPES),
             "max_mb": datastore.MAX_BYTES // 1024 // 1024, "index": index, "qdrant": q,
             "golden": datastore.golden_status()}
+
+
+# --- GraphRAG (lesson 11): which documents are in the entity graph ------------------------------
+
+def _graph_overview() -> dict:
+    from minirag import graphrag
+
+    _, profile = engine.get_profile(None)
+    chunks = engine.chunks(profile["strategy"], profile["size"], profile["overlap"])
+    rows = graphrag.status_by_source(chunks)
+    job = jobs.running()
+    total = sum(r["chunks"] for r in rows.values())
+    done = sum(r["extracted"] for r in rows.values())
+    return {"model": graphrag.EXTRACT_MODEL, "strategy": f"{profile['strategy']} {profile['size']}/{profile['overlap']}",
+            "chunks": total, "extracted": done,
+            "documents": [{"source": s, **r, "state": "full" if r["extracted"] == r["chunks"] else
+                           "partial" if r["extracted"] else "none"} for s, r in sorted(rows.items())],
+            "job": job if job and job["kind"] == "graph" else None}
+
+
+@router.get("/data/graph")
+def graph_overview():
+    return _graph_overview()
+
+
+class GraphExtractRequest(BaseModel):
+    sources: list[str] | None = Field(default=None, description="documents to extract; null = every document")
+
+
+@router.post("/data/graph/extract")
+def graph_extract(req: GraphExtractRequest):
+    """Let the LLM read the chunks that are not in the graph yet (one call per chunk, slow on a local
+    model). The job can be stopped between chunks; what is done stays in the cache."""
+    from minirag import graphrag
+
+    job = jobs.running()
+    if job:
+        raise HTTPException(409, f"Đang chạy {job['label']}. Chờ nó xong rồi mới trích xuất graph.")
+    _, profile = engine.get_profile(None)
+    chunks = engine.chunks(profile["strategy"], profile["size"], profile["overlap"])
+    if req.sources:
+        wanted = set(req.sources)
+        chunks = [c for c in chunks if c.metadata.get("source") in wanted]
+    todo = graphrag.missing_chunks(chunks, graphrag.EXTRACT_MODEL)
+    if not todo:
+        raise HTTPException(400, "Các tài liệu này đã có đủ trong graph.")
+    label = f"trích xuất graph ({len(todo)} chunk)"
+
+    def run(progress):
+        progress(f"{len(todo)} chunk cần LLM đọc ({graphrag.EXTRACT_MODEL}, khoảng 11 giây mỗi chunk).")
+        llm = graphrag.extraction_llm("ollama", graphrag.EXTRACT_MODEL)
+        from minirag.retrieval.pipeline import short
+        stats = graphrag.extract_all(
+            todo, llm, graphrag.EXTRACT_MODEL, should_stop=progress.stop_requested,
+            on_progress=lambda d, t, c, s: progress(f"[{d}/{t}] {s:.1f} s  {short(c)}"))
+        progress(("Đã dừng" if stats["stopped"] else "Xong") +
+                 f": {stats['extracted']}/{stats['todo']} chunk trong {stats['seconds'] / 60:.1f} phút, "
+                 f"{stats['errors']} lỗi. Graph được build lại ở câu hỏi tiếp theo.")
+        return None
+
+    return {"job": jobs.start_thread("graph", label, run)}
 
 
 @router.get("/golden/status")

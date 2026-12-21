@@ -234,12 +234,14 @@ def search_one(ctx: dict, search_text: str, rerank_text: str) -> list:
     Thường hai chuỗi giống nhau và hàm chỉ gọi retrieve() của trang 05. HyDE thì khác: tìm bằng đoạn
     văn giả định (gần với cách bài học viết hơn), nhưng cross-encoder vẫn chấm theo câu hỏi thật,
     vì đoạn văn giả định có thể sai."""
+    graph = ctx.get("graph")  # bài 11: graph search tuỳ chọn, danh sách thứ ba trước khi rerank
     if search_text == rerank_text:
         return retrieve(search_text, ctx["store"], ctx["index"], ctx["reranker"],
-                        ctx["candidates"], ctx["rrf_k"], ctx["k"])
+                        ctx["candidates"], ctx["rrf_k"], ctx["k"], graph=graph)
     index, first_k = ctx["index"], first_stage_size(ctx["index"].chunks, ctx["candidates"])
+    graph_results = graph.search(search_text, k=first_k)[0] if graph is not None else None
     fused = fuse_with_details(ctx["store"].similarity_search_with_score(search_text, k=first_k),
-                              index.search_with_scores(search_text, k=first_k), ctx["rrf_k"])
+                              index.search_with_scores(search_text, k=first_k), ctx["rrf_k"], graph_results)
     fused = fused_units(fused, index.chunks)[:ctx["candidates"]]
     if ctx["reranker"] is None:
         return [(row["doc"], f"RRF {row['rrf']:.4f}") for row in fused][:ctx["k"]]
@@ -384,6 +386,8 @@ def build_graph(ctx: dict):
                               "điểm": score, "chunk": short(doc)})
         summary = f"Tìm {len(searches)} truy vấn, gộp lại được {len(documents)} chunk khác nhau"
         summary += f" (có {len(carried)} chunk giữ từ lần trước)." if carried else "."
+        if ctx.get("graph") is not None:
+            summary += " Graph search đang bật: ứng viên gồm vector, BM25 và graph."
         return {"documents": documents, "next": "grade_documents",
                 "trace": [step("retrieve", start, summary, "→ grade_documents", table=table)]}
 

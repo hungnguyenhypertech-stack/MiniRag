@@ -30,7 +30,7 @@ def eval_id_for(file_name: str) -> str:
 def _new_job(kind: str, label: str, args: list[str]) -> dict:
     job = {"job_id": uuid.uuid4().hex[:12], "kind": kind, "label": label, "args": args, "status": "running",
            "started": time.time(), "finished": None, "lines": deque(maxlen=400), "eval_run_id": None,
-           "returncode": None, "progress": None}
+           "returncode": None, "progress": None, "stop": False}
     with _lock:
         _jobs[job["job_id"]] = job
     return job
@@ -76,6 +76,14 @@ def public(job: dict) -> dict:
     return out
 
 
+def request_stop(job_id: str) -> dict | None:
+    """Ask a thread job to stop after its current step (the job decides when it can, see start_thread)."""
+    job = _jobs.get(job_id)
+    if job and job["status"] == "running":
+        job["stop"] = True
+    return public(job) if job else None
+
+
 def get(job_id: str) -> dict | None:
     job = _jobs.get(job_id)
     return public(job) if job else None
@@ -88,7 +96,8 @@ def all_jobs() -> list[dict]:
 def start_thread(kind: str, label: str, target) -> dict:
     """A job that runs inside the API process (it shares the loaded models and the Qdrant client,
     which matters in Qdrant local mode where only one process may open qdrant_local/).
-    target(progress) gets a function that appends a log line and returns the eval_run_id."""
+    target(progress) gets a function that appends a log line and returns the eval_run_id.
+    progress.stop_requested() is True after request_stop(): a long job checks it between steps."""
     job = _new_job(kind, label, [])
     job_id = job["job_id"]
 
@@ -97,6 +106,8 @@ def start_thread(kind: str, label: str, target) -> dict:
         step = re.match(r"\s*\[(\d+)/(\d+)\]", line)
         if step:
             job["progress"] = [int(step.group(1)), int(step.group(2))]
+
+    progress.stop_requested = lambda: job["stop"]
 
     def run():
         try:

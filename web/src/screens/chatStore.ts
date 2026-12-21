@@ -24,16 +24,18 @@ export type Turn = {
   standalone?: string;
 };
 
-type State = { turns: Turn[]; conversationId: string | null; profile: string; webSearch: boolean; loading: boolean };
+type State = { turns: Turn[]; conversationId: string | null; profile: string; webSearch: boolean; graphSearch: boolean; loading: boolean };
 
 const CONV_KEY = "minirag-conversation";
 const PROFILE_KEY = "minirag-profile";
 const WEB_KEY = "minirag-web-search";
+const GRAPH_KEY = "minirag-graph-search";
 let state: State = {
   turns: [],
   conversationId: localStorage.getItem(CONV_KEY),
   profile: localStorage.getItem(PROFILE_KEY) || "default",
   webSearch: localStorage.getItem(WEB_KEY) === "1",
+  graphSearch: localStorage.getItem(GRAPH_KEY) === "1",
   loading: false,
 };
 const listeners = new Set<() => void>();
@@ -46,6 +48,7 @@ function set(next: Partial<State>) {
   else localStorage.removeItem(CONV_KEY);
   localStorage.setItem(PROFILE_KEY, state.profile);
   localStorage.setItem(WEB_KEY, state.webSearch ? "1" : "0");
+  localStorage.setItem(GRAPH_KEY, state.graphSearch ? "1" : "0");
   listeners.forEach((l) => l());
 }
 const update = (id: number, fn: (t: Turn) => Turn) => set({ turns: state.turns.map((t) => (t.id === id ? fn(t) : t)) });
@@ -95,6 +98,7 @@ export function newConversation() {
 
 export const setProfile = (profile: string) => set({ profile });
 export const setWebSearch = (webSearch: boolean) => set({ webSearch });
+export const setGraphSearch = (graphSearch: boolean) => set({ graphSearch });
 
 export function stop(id: number) {
   controllers.get(id)?.abort();
@@ -106,7 +110,7 @@ export async function ask(question: string) {
   controllers.set(id, controller);
   set({ turns: [...state.turns, { id, question, profile: state.profile, steps: [], tokens: "", running: true, startedAt: Date.now() }] });
   try {
-    await postSSE("/api/chat", { question, profile: state.profile, conversation_id: state.conversationId, web_search: state.webSearch }, (event, data) => {
+    await postSSE("/api/chat", { question, profile: state.profile, conversation_id: state.conversationId, web_search: state.webSearch, graph_search: state.graphSearch }, (event, data) => {
       if (event === "run") {
         set({ conversationId: data.conversation_id });
         update(id, (t) => ({ ...t, runId: data.run_id }));

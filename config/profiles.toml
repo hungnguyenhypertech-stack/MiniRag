@@ -23,6 +23,7 @@ decompose = false
 max_retries = 2
 max_queries = 2
 threshold = 0.4                   # citation check threshold, as on page 07
+graph_search = false              # lesson 11: graph search as a third candidate list (also a switch in the chat)
 
 [profiles.fast]
 label = "Nhẹ (cho máy ít RAM)"

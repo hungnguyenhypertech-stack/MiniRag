@@ -51,3 +51,32 @@ def test_eval_compare_reports_noise(client):
 def test_agents_describe_the_unchanged_graph(client):
     nodes = [a["node"] for a in client.get("/api/agents").json()["agents"]]
     assert nodes[:2] == ["route", "answer_direct"] and "check_grounding" in nodes
+
+
+def test_graph_status_per_document(client, tmp_path, monkeypatch):
+    """Dữ liệu screen: which documents are in the lesson-11 graph (no LLM: the cache is written by hand)."""
+    import json
+
+    from minirag import engine, graphrag
+
+    monkeypatch.setattr(graphrag, "EXTRACT_CACHE", tmp_path / "extract_cache.jsonl")
+    empty = client.get("/api/data/graph").json()
+    assert empty["extracted"] == 0 and empty["chunks"] > 0
+    assert all(d["state"] == "none" for d in empty["documents"])
+
+    _, profile = engine.get_profile(None)
+    first = engine.chunks(profile["strategy"], profile["size"], profile["overlap"])[0]
+    graphrag.append_extract_cache({"key": graphrag.cache_key(first, graphrag.EXTRACT_MODEL), "error": None,
+                                   "entities": [{"name": "x", "type": "other", "aliases": [], "description": ""}],
+                                   "relations": []})
+    after = client.get("/api/data/graph").json()
+    row = next(d for d in after["documents"] if d["source"] == first.metadata["source"])
+    assert after["extracted"] == 1 and row["extracted"] == 1 and row["entities"] == 1
+    assert row["state"] == ("full" if row["chunks"] == 1 else "partial")
+    assert json.loads((tmp_path / "extract_cache.jsonl").read_text().splitlines()[0])["entities"][0]["name"] == "x"
+
+
+def test_graph_search_is_off_by_default_and_jobs_can_be_stopped(client):
+    profiles = {p["name"]: p["settings"] for p in client.get("/api/profiles").json()["profiles"]}
+    assert profiles["default"]["graph_search"] is False
+    assert client.post("/api/jobs/nope/stop").status_code == 404

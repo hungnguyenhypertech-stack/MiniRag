@@ -27,3 +27,16 @@
 .kb-list .data-del:hover{background:color-mix(in srgb,var(--ux-danger) 12%,transparent);color:var(--ux-danger)}
 .data-del svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:760px){.data-opts .select{min-width:0;width:100%}.data-opts label:first-child{flex:1 1 100%}.data-url{flex-direction:column}}
+
+/* GraphRAG (lesson 11): which documents are in the entity graph */
+.data-graph{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ux-ink-3)}
+.data-graph .dot{width:7px;height:7px;border-radius:50%;background:var(--ux-line);box-shadow:inset 0 0 0 1px var(--ux-ink-3)}
+.data-graph.full{color:var(--ux-mint)}
+.data-graph.full .dot{background:var(--ux-mint);box-shadow:none}
+.data-graph.partial{color:var(--ux-warn)}
+.data-graph.partial .dot{background:var(--ux-warn);box-shadow:none}
+.data-graph-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-bottom:12px}
+/* name on its own line, chunk count and graph state below it, so long file names stay readable */
+.data-row>button:first-child{flex-wrap:wrap;row-gap:2px}
+.data-row>button:first-child>span{flex-basis:100%}
+.data-row>button:first-child .data-graph{margin-left:auto}
