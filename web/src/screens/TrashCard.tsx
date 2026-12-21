@@ -9,11 +9,14 @@ type Item = { item: string; source: string; kind: "deleted" | "old_version"; at:
 const size = (b: number) => (b > 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–");
 
-export function TrashCard({ refresh, confirm, onRestored }: { refresh: number; confirm: (r: ConfirmRequest) => void; onRestored: (job: unknown) => void }) {
+export function TrashCard({ refresh, confirm, onRestored, onCount }: {
+  refresh: number; confirm: (r: ConfirmRequest) => void; onRestored: (job: unknown) => void; onCount?: (n: number) => void;
+}) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [where, setWhere] = useState("var/trash");
   const load = () => call<{ items: Item[]; where: string }>("GET", "/api/data/trash").then((d) => { setItems(d.items); setWhere(d.where); }).catch(() => setItems([]));
   useEffect(() => { load(); }, [refresh]);
+  useEffect(() => { if (items) onCount?.(items.length); }, [items]);
 
   async function restore(i: Item) {
     let overwrite = false;
@@ -42,12 +45,12 @@ export function TrashCard({ refresh, confirm, onRestored }: { refresh: number; c
 
   if (!items) return null;
   return (
-    <details className="card info-card data-trash" open={items.length > 0 && items.length <= 6}>
-      <summary>
+    <article className="card info-card data-trash">
+      <header>
         <b>Thùng rác</b>
         <span className="pill">{items.length} file</span>
         <span className="muted mono">{where}/</span>
-      </summary>
+      </header>
       {items.length === 0 ? <p className="muted">Trống. Tài liệu bạn xoá và bản cũ trước mỗi lần sửa sẽ nằm ở đây cho tới khi bạn xoá hẳn.</p> : (<>
         <ul>
           {items.map((i) => (
@@ -65,6 +68,6 @@ export function TrashCard({ refresh, confirm, onRestored }: { refresh: number; c
         </ul>
         <div className="data-acts"><button className="btn ghost" type="button" onClick={() => purge(null)}>Dọn sạch thùng rác</button></div>
       </>)}
-    </details>
+    </article>
   );
 }

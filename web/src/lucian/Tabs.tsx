@@ -25,8 +25,14 @@ export function Tabs({ tabs, value, onChange, label }: { tabs: Tab[]; value?: st
     th.style.setProperty("--tl", d > 0 ? ".62s" : ".38s");
     th.style.setProperty("--tr", d > 0 ? ".38s" : ".62s");
     th.style.setProperty("--l", t.offsetLeft + "px");
-    th.style.setProperty("--r", tl.scrollWidth - t.offsetLeft - t.offsetWidth + "px");
+    th.style.setProperty("--r", tl.clientWidth - t.offsetLeft - t.offsetWidth + "px");
     if (instant) { void th.offsetWidth; th.style.transition = ""; }
+    // MiniRag: on a narrow screen the strip scrolls; keep the chosen tab in view.
+    if (tl.scrollWidth > tl.clientWidth) {
+      const l = t.offsetLeft, r = l + t.offsetWidth;
+      if (l < tl.scrollLeft) tl.scrollLeft = l - 8;
+      else if (r > tl.scrollLeft + tl.clientWidth) tl.scrollLeft = r - tl.clientWidth + 8;
+    }
   }
 
   useLayoutEffect(() => {
