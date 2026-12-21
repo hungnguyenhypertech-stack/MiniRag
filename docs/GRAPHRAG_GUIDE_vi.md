@@ -290,7 +290,7 @@ Cần nhìn vào đâu:
 - **`graph_evidence_at`:** chunk chứa bằng chứng đứng ở hạng mấy trong riêng danh sách graph. Nếu graph tìm ra bằng chứng mà sau rerank vẫn không lên top k, vấn đề nằm ở reranker hoặc ở k.
 - **`graph_ms_avg` và `rerank_ms_avg`:** graph tốn thêm bao nhiêu thời gian.
 
-Số đo của lần chạy đầu nằm trong [labs/11-graphrag.md](labs/11-graphrag.md).
+Số đo của lần chạy đầu nằm trong [labs/11-graphrag.md](labs/11-graphrag.md). Graph kiểu Zero đã đo; graph entity chưa đo vì việc trích xuất mới dừng ở 181/780 chunk.
 
 ---
 
