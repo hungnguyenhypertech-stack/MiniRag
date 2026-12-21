@@ -126,7 +126,7 @@ Runs are logged in `var/minirag.db` (SQLite). Pipeline settings are named profil
 ./start_learn.sh
 ```
 
-Open http://localhost:8501. The menu has the ten lessons in two groups (main path 01 to 07, bonus 08 to 10); every lesson ends with links to the previous and next one and a glossary.
+Open http://localhost:8501. The menu has the eleven lessons in two groups (main path 01 to 07, bonus 08 to 11); every lesson ends with links to the previous and next one and a glossary.
 
 | Lesson | File in `learn/` | What it teaches | Calls the LLM? |
 |---|---|---|---|
@@ -140,6 +140,7 @@ Open http://localhost:8501. The menu has the ten lessons in two groups (main pat
 | 08 Bonus: logging and traces | `app_08_logging.py` | Tracing every step to `logs/traces.jsonl` and finding the step that lost the evidence | Optional (a switch on the page) |
 | 09 Bonus: data types | `app_09_data_types.py` | Detecting and parsing PDF, Word, Excel/CSV, images, audio and zip files | No |
 | 10 Bonus: RAG challenges | `app_10_challenges.py` | Common failure points, a symptom-based diagnosis and a production checklist | No |
+| 11 Bonus: GraphRAG | `app_11_graphrag.py` | An entity graph built by the LLM, graph search as a third list before the reranker, communities and global search, and a Zero-style graph without any LLM. Study guide: `docs/GRAPHRAG_GUIDE_vi.md` | The extraction cache (`learn/11_graphrag.py extract`, about 2.5 h with gemma4); the Zero-style tab needs nothing extra |
 
 **First run:** the first lesson or question downloads the embedding model (about 1.2 GB) and the reranker (about 2.3 GB), then embeds `data/` and stores the vectors in Qdrant. Later runs reuse them, so they start much faster.
 
@@ -162,6 +163,7 @@ python learn/01_minimal_rag.py "MAP khác MLE ở điểm nào?"
 | `05_citations.py` | Citations API | `ANTHROPIC_API_KEY` |
 | `06_evaluation.py` | Evaluation with Claude as judge (about 26 calls) | `ANTHROPIC_API_KEY` |
 | `07_agentic_rag.py` | Agentic RAG with LangGraph | `ANTHROPIC_API_KEY` |
+| `11_graphrag.py` | GraphRAG: `extract`, `stats`, `ask`, `communities`, `global` | Ollama (gemma4) for `extract` and summaries |
 
 The lessons import the shared code as `rag_lib` (`learn/rag_lib.py`); it lives in `minirag/`, and `minirag/lib.py` says which module holds each section.
 
@@ -208,7 +210,7 @@ Agent options (level 6): `--agentic` answers every question with the LangGraph a
 
 An agent run takes 2 to 3 minutes per question with gemma4 on a laptop, so start with a few questions and run the rest in the background.
 
-Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison), `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks) `05-hybrid-qdrant.md` (hybrid search in Qdrant, weighted RRF, Vietnamese word segmentation, filter by chapter) and `06-agentic.md` (sufficiency grader, HyDE, step-back and decomposition in the agent).
+Lab notes with the measured numbers are in `docs/labs/`: `00-baseline.md` (baseline and noise), `03-models.md` (embedding and reranker comparison), `04-chunking.md` (parent-child chunking, MMR and neighbouring chunks) `05-hybrid-qdrant.md` (hybrid search in Qdrant, weighted RRF, Vietnamese word segmentation, filter by chapter) `06-agentic.md` (sufficiency grader, HyDE, step-back and decomposition in the agent) and `11-graphrag.md` (graph search with the entity graph and the Zero-style graph, `--graph`, `--graph-kind zero`).
 
 ---
 
@@ -303,6 +305,7 @@ All of these are listed in `.gitignore`. You can delete any of them, and the app
 | `eval_runs/` | `eval/eval_cli.py`, lesson 06, the app's Đánh giá screen | Saved evaluation runs (JSON + CSV) |
 | `var/minirag.db` | the app, `eval_cli.py`, lessons 06 and 07 | Run log and evaluation results (SQLite) |
 | `logs/traces.jsonl` | page 08 | One JSON trace per question |
+| `var/graphrag/` | lesson 11, `learn/11_graphrag.py`, `eval_cli.py --graph` | `extract_cache.jsonl` (entities and relations per chunk: about 2.5 h of gemma4, keep it), community summaries, cached vectors of entity names and chunks |
 | `eval_results.json` | `06_evaluation.py` | Results of the terminal evaluation |
 
 ---
@@ -349,6 +352,8 @@ MiniRag/
 │   ├── engine.py             builds the pipeline from a profile in config/profiles.toml
 │   ├── runstore.py           run log and evaluation results in var/minirag.db
 │   ├── tracing.py            traces (lesson 08) and the masking of personal data used by the run log
+│   ├── graphrag.py           lesson 11: entity extraction, graph, graph search, communities
+│   ├── graphrag_zero.py      lesson 11: kNN graph of chunks, no LLM (Zero-style)
 │   └── lib.py                one import for the lessons and eval_cli (what rag_lib used to offer)
 │
 ├── api/                      THE APP'S BACKEND (FastAPI): main.py, routes/, jobs.py
@@ -358,8 +363,8 @@ MiniRag/
 │
 ├── learn/                    THE LESSONS (Streamlit)
 │   ├── app.py                entry point: menu, home page, lesson 01
-│   ├── app_02_ … app_10_*.py lessons 02 to 10
-│   ├── 01_ … 07_*.py         terminal versions of lessons 01 to 07
+│   ├── app_02_ … app_11_*.py lessons 02 to 11
+│   ├── 01_ … 07_*.py, 11_graphrag.py   terminal versions of lessons 01 to 07 and 11
 │   ├── ui_help.py, pipeline_diagram.py   help text, glossary, pipeline diagram
 │   ├── rag_lib.py, vector_db.py, rag_trace.py   short names the lessons import
 │   ├── .streamlit/config.toml   theme of the lessons

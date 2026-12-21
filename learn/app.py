@@ -26,6 +26,7 @@ Các trang bonus (học thêm, nằm ngoài lộ trình 01–07):
   08 Logging và trace         -> app_08_logging.py (+ rag_trace.py)
   09 Nhiều loại dữ liệu       -> app_09_data_types.py
   10 Thách thức khi làm RAG   -> app_10_challenges.py
+  11 GraphRAG                 -> app_11_graphrag.py (+ 11_graphrag.py, docs/GRAPHRAG_GUIDE_vi.md)
 """
 
 import time
@@ -54,6 +55,7 @@ from app_07_agentic import page_07_agentic
 from app_08_logging import page_08_logging
 from app_09_data_types import page_09_data_types
 from app_10_challenges import page_10_challenges
+from app_11_graphrag import page_11_graphrag
 
 
 # --- Các hàm hỗ trợ có cache -----------------------------------------------------
@@ -259,6 +261,8 @@ LESSONS = [
      page_09_data_types, ":material/folder_zip:", "data-types"),
     ("10", "Thách thức khi làm RAG", "Các điểm hay hỏng, cách chẩn đoán theo triệu chứng, checklist production.",
      page_10_challenges, ":material/warning:", "challenges"),
+    ("11", "GraphRAG", "Graph khái niệm do LLM dựng, đi theo quan hệ để tìm chunk, tóm tắt theo cộng đồng.",
+     page_11_graphrag, ":material/share:", "graphrag"),
 ]
 
 STYLE = """
@@ -285,8 +289,8 @@ h2, h3 {letter-spacing: -0.02em;}
 
 def home():
     st.markdown(
-        '<div class="lr-hero"><h1>Học RAG từng bước</h1><p>Mười bài, mỗi bài thêm một kỹ thuật vào pipeline: '
-        "chunking, hybrid search, reranking, trích dẫn, đánh giá rồi tới agent. Bài nào cũng chạy thật trên "
+        '<div class="lr-hero"><h1>Học RAG từng bước</h1><p>Mười một bài, mỗi bài thêm một kỹ thuật vào pipeline: '
+        "chunking, hybrid search, reranking, trích dẫn, đánh giá, agent, rồi tới graph. Bài nào cũng chạy thật trên "
         "các bài học toán và machine learning trong <code>data/</code>, và dùng chung lõi <code>minirag/</code> "
         "với app MiniRag.</p></div>", unsafe_allow_html=True)
     for group, codes in (("Lộ trình chính", [l for l in LESSONS if l[0] <= "07"]),
@@ -328,6 +332,6 @@ PAGES = {code: st.Page(lesson(code, draw), title=f"{code} · {title}", icon=icon
 navigation = st.navigation({
     "": [st.Page(home, title="Trang chủ", icon=":material/home:", url_path="home", default=True)],
     "Lộ trình chính": [PAGES[c] for c in ("01", "02", "03", "04", "05", "06", "07")],
-    "Bonus": [PAGES[c] for c in ("08", "09", "10")],
+    "Bonus": [PAGES[c] for c in ("08", "09", "10", "11")],
 })
 navigation.run()

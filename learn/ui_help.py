@@ -769,6 +769,38 @@ GLOSSARY = {
     "Schema chung": "Bộ trường metadata giống nhau cho mọi loại file, để các bước sau không cần biết file gốc là "
                     "PDF hay audio.",
     "Multi-hop": "Câu hỏi cần nhiều lần tìm, vì ý sau phụ thuộc vào kết quả của ý trước.",
+    "GraphRAG": "Cách làm RAG có thêm một graph gồm các khái niệm và quan hệ giữa chúng. Lúc hỏi, hệ thống đi "
+                "theo các cạnh của graph để tìm chunk, thay vì chỉ so chữ hay so vector.",
+    "Entity": "Một khái niệm mà tài liệu nhắc tới, ví dụ \"chuỗi Markov\" hay \"phân kỳ KL\". Mỗi entity là "
+              "một node trong graph và nhớ nó xuất hiện ở những chunk nào.",
+    "Quan hệ (relation)": "Một câu nối hai entity mà LLM đọc được trong chunk, ví dụ \"PageRank tính phân phối "
+                          "dừng của chuỗi Markov\". Mỗi quan hệ là một cạnh trong graph.",
+    "Knowledge graph": "Graph mà node là các khái niệm và cạnh là quan hệ giữa chúng. Ở bài 11, graph này do "
+                       "LLM dựng từ chính tài liệu trong data/.",
+    "Trích xuất entity (extraction)": "Bước LLM đọc từng chunk và trả về JSON gồm entity và quan hệ. Đây là "
+                                      "bước chậm nhất của GraphRAG, nên kết quả được lưu vào cache.",
+    "Entity resolution": "Việc quyết định hai tên có phải cùng một khái niệm không, ví dụ \"phân kỳ KL\" và "
+                         "\"KL divergence\". Gộp thiếu thì graph bị rời rạc, gộp ẩu thì hai khái niệm khác "
+                         "nhau bị dính vào nhau.",
+    "Alias": "Tên khác của cùng một entity, thường là tên tiếng Anh hoặc chữ viết tắt. Bài 11 dùng alias để "
+             "gộp node và để khớp câu hỏi viết bằng tên khác.",
+    "Seed": "Entity của câu hỏi, tức điểm xuất phát của graph search. Seed được tìm bằng cách so tên entity "
+            "với câu hỏi, theo chữ trùng hoặc theo embedding.",
+    "Hop": "Một bước đi theo một cạnh của graph. Với 1 hop, graph search lấy thêm chunk của các entity nằm "
+           "ngay cạnh seed.",
+    "Hàng xóm (neighbour)": "Entity nối trực tiếp với một entity khác bằng một cạnh.",
+    "Hub": "Entity có rất nhiều cạnh, ví dụ \"ma trận\". Hub xuất hiện ở quá nhiều chunk nên ít giúp phân "
+           "biệt chunk nào đúng, vì vậy điểm của nó bị chia nhỏ.",
+    "Cầu nối (bridge)": "Chunk nêu quan hệ giữa hai entity của câu hỏi. Câu hỏi multi-hop thường cần đúng "
+                        "chunk này, nên graph search cho nó điểm cao nhất.",
+    "Local search": "Graph search bắt đầu từ entity của câu hỏi rồi đi ra xung quanh. Cách này hợp với câu "
+                    "hỏi về những khái niệm cụ thể.",
+    "Global search": "Trả lời từ bản tóm tắt của các cộng đồng thay vì từ chunk. Cách này hợp với câu hỏi "
+                     "tổng quát như \"tài liệu nói về những chủ đề nào\".",
+    "Cộng đồng (community)": "Một nhóm entity nối với nhau dày đặc hơn với phần còn lại của graph. Mỗi "
+                             "cộng đồng thường ứng với một chủ đề.",
+    "Louvain / Leiden": "Hai thuật toán chia graph thành cộng đồng. Bài 11 dùng Louvain có sẵn trong "
+                        "networkx; Microsoft GraphRAG dùng Leiden nhiều tầng.",
     "ACL": "Access Control List, danh sách ai được xem tài liệu nào. Hệ thống cần lọc theo ACL ngay lúc retrieve.",
     "Semantic cache": "Cache theo nghĩa: câu hỏi mới gần nghĩa với câu đã trả lời thì dùng lại câu trả lời cũ, "
                       "không phải chạy lại pipeline.",
@@ -817,6 +849,10 @@ PAGE_TERMS = {
     "10": ["Failure point (FP)", "Hallucination", "Hybrid search", "Reranking", "Multi-hop", "Agentic RAG",
            "Golden set", "Judge (LLM-as-judge)", "ACL", "Prompt injection gián tiếp", "Semantic cache",
            "Prompt caching", "Rate limit", "Ingest tăng dần", "Drift (lệch version)", "Latency p50 / p95"],
+    "11": ["GraphRAG", "Entity", "Quan hệ (relation)", "Knowledge graph", "Trích xuất entity (extraction)",
+           "Entity resolution", "Alias", "Seed", "Hop", "Hàng xóm (neighbour)", "Hub", "Cầu nối (bridge)",
+           "Local search", "Global search", "Cộng đồng (community)", "Louvain / Leiden", "Multi-hop", "RRF",
+           "Reranking"],
 }
 
 

@@ -59,6 +59,15 @@ a not_in_docs/injection question counts as wrong), refusal rates, LLM calls and 
 overall and per category and tag. The file is written after every question, so a stopped
 run can go on with --resume.
 
+Lesson 11 options (docs/labs/11-graphrag.md, docs/GRAPHRAG_GUIDE_vi.md): graph search as a third
+candidate list, fused with vector and BM25 by RRF before the reranker. Needs the extraction cache
+(learn/11_graphrag.py extract) and strategy C 800/100, the chunks the graph was built on:
+
+    python eval_cli.py --retrieval-only --graph --compare latest
+    python eval_cli.py --retrieval-only --graph --category multi_hop,summary --label graph-mh
+    python eval_cli.py --retrieval-only --graph --graph-weight 0.5 --graph-hops 0
+    python eval_cli.py --retrieval-only --graph --graph-kind zero      # no LLM: kNN graph of chunks
+
 Each run is saved as eval_runs/cli_<time>.json. --compare latest prints the new run
 next to the previous one, and the script exits with code 1 when recall@5 drops
 (or, in full mode, faithfulness drops by more than 0.02).
@@ -254,6 +263,32 @@ def run(args) -> dict:
     else:
         print(f"BM25 in memory: built in {keyword_index_s:.1f} s (tokenizer {args.tokenizer}).")
 
+    graph_index, graph_info = None, None
+    if args.graph and args.graph_kind == "zero":
+        from minirag import graphrag_zero  # lesson 11 part 5: kNN graph of chunks, no LLM
+        start = time.perf_counter()
+        graph_index = graphrag_zero.ZeroGraphIndex(chunks, embeddings, args.embedding)
+        graph_info = {"kind": "zero", "nodes": graph_index.graph.number_of_nodes(),
+                      "edges": graph_index.graph.number_of_edges(), "build_s": round(time.perf_counter() - start, 2)}
+        print(f"Zero-style graph: {graph_info['nodes']} chunks, {graph_info['edges']} kNN edges, built in "
+              f"{graph_info['build_s']} s (hops {args.graph_hops}, RRF weight {args.graph_weight:g}).")
+    elif args.graph:
+        from minirag import graphrag  # lesson 11: only imported when asked for
+        start = time.perf_counter()
+        graph = graphrag.build_graph(chunks)
+        graph_index = graphrag.GraphIndex(graph, chunks, embeddings, args.embedding)
+        graph_info = graphrag.graph_stats(graph)
+        graph_info = {k: graph_info[k] for k in ("nodes", "edges", "chunks_with_extraction", "chunks_total")}
+        graph_info["kind"] = "entity"
+        graph_info["build_s"] = round(time.perf_counter() - start, 2)
+        print(f"Graph: {graph_info['nodes']} entities, {graph_info['edges']} relations from "
+              f"{graph_info['chunks_with_extraction']}/{graph_info['chunks_total']} extracted chunks, "
+              f"built in {graph_info['build_s']} s (hops {args.graph_hops}, RRF weight {args.graph_weight:g}).")
+        if graph_info["chunks_with_extraction"] < graph_info["chunks_total"]:
+            print("  ! Not every chunk is extracted yet: run learn/11_graphrag.py extract.")
+        if graph_info["chunks_with_extraction"] == 0:
+            print("  ! The graph is empty for these chunks (graph search needs strategy C 800/100).")
+
     reranker = None
     load_rerank_s = 0.0
     rerank_weights = None
@@ -267,7 +302,8 @@ def run(args) -> dict:
 
     # Retrieve every question once; every metric is read from these ranked lists.
     ranked, per_q = {}, []
-    hybrid_ms, rerank_ms = [], []
+    hybrid_ms, rerank_ms, graph_ms = [], [], []
+    graph_rows = {}  # question -> what graph search found (seeds, how many candidates were new)
     fusion_where = set()  # qdrant backend: did RRF run inside Qdrant or on the client?
     for item in golden:
         q = item["question"]
@@ -287,9 +323,20 @@ def run(args) -> dict:
         elif args.search == "bm25":
             fused = bm25.search(q, k=first_k)
         else:
-            fused = rag_lib.reciprocal_rank_fusion(
-                [store.similarity_search(q, k=first_k), bm25.search(q, k=first_k)], k=args.rrf_k,
-                weights=args.rrf_weights)
+            lists = [store.similarity_search(q, k=first_k), bm25.search(q, k=first_k)]
+            weights = args.rrf_weights
+            if graph_index is not None:  # lesson 11: a third list from graph search
+                g_start = time.perf_counter()
+                graph_hits, trace = graph_index.search(q, k=first_k, hops=args.graph_hops)
+                graph_ms.append((time.perf_counter() - g_start) * 1000)
+                graph_docs = [doc for doc, _ in graph_hits]
+                seen = {d.page_content for d in lists[0] + lists[1]}
+                graph_rows[q] = {"seeds": [s.get("name") or s.get("chunk") for s in trace["seeds"]],
+                                 "graph_candidates": len(graph_docs),
+                                 "graph_new": sum(1 for d in graph_docs if d.page_content not in seen)}
+                lists.append(graph_docs)
+                weights = (weights or [1.0, 1.0]) + [args.graph_weight]
+            fused = rag_lib.reciprocal_rank_fusion(lists, k=args.rrf_k, weights=weights)
         # Strategy F: child -> parent, duplicates dropped. Other strategies pass through.
         fused = rag_lib.to_parents(fused)[:args.candidates]
         hybrid_ms.append((time.perf_counter() - start) * 1000)
@@ -321,6 +368,11 @@ def run(args) -> dict:
                # compares strategies with small and big units at the same prompt size
                "recall@budget": recall_within_chars([doc for doc, _ in scored], pieces, args.budget_chars),
                "neighbours_added": sum(doc.metadata.get("neighbours", 0) for doc, _ in scored[:args.k])}
+        if q in graph_rows:
+            row.update(graph_rows[q])
+            row["graph_evidence_at"] = [i for i, (doc, _) in enumerate(
+                graph_index.search(q, k=first_k, hops=args.graph_hops)[0], start=1)
+                if any(p.lower() in doc.page_content.lower() for p in pieces)]
         per_q.append(row)
 
     def search(query, kk):
@@ -361,6 +413,7 @@ def run(args) -> dict:
                    "tokenizer": args.tokenizer,
                    "sparse_values": args.sparse_values if args.hybrid_backend == "qdrant" else None,
                    "chapter": args.chapter, "fusion": sorted(fusion_where) or None,
+                   "graph": graph_info and {**graph_info, "hops": args.graph_hops, "weight": args.graph_weight},
                    "hybrid_collection": hybrid_store.name if hybrid_store else None,
                    "k": args.k,
                    "candidates": args.candidates, "rrf_k": args.rrf_k,
@@ -386,12 +439,15 @@ def run(args) -> dict:
                    "keyword_index_s": round(keyword_index_s, 2),
                    "load_reranker_s": round(load_rerank_s, 2),
                    "hybrid_ms_avg": round(statistics.mean(hybrid_ms), 1) if hybrid_ms else None,
-                   "rerank_ms_avg": round(statistics.mean(rerank_ms), 1) if rerank_ms else None},
+                   "rerank_ms_avg": round(statistics.mean(rerank_ms), 1) if rerank_ms else None,
+                   "graph_ms_avg": round(statistics.mean(graph_ms), 1) if graph_ms else None},
         "memory": {**{k: round(v, 0) for k, v in memory.items()}},
         "warnings": warnings,
         "rows": per_q,
     }
 
+    if graph_index is not None and not args.retrieval_only:
+        print("  ! --graph only changes the retrieval scores; answers and the agent use pages 06/07 code.")
     if args.agentic:
         if hybrid_store is not None:
             print("  ! The agent searches with the Python hybrid (page 05 code).")
@@ -762,6 +818,9 @@ def describe_pipeline(c: dict) -> str:
         text += f" | tokenizer {c['tokenizer']}"
     if c.get("chapter"):
         text += f" | chapter {c['chapter']}"
+    if c.get("graph"):
+        text += (f" | graph {c['graph'].get('kind', 'entity')} (hops {c['graph']['hops']}, "
+                 f"weight {c['graph']['weight']:g})")
     return text
 
 
@@ -902,6 +961,13 @@ def parse_args(argv=None):
                    help="prompt size (characters) for the 'recall within N chars' metric")
     p.add_argument("--neighbours", action="store_true",
                    help="add the neighbouring chunk to every chunk cut mid-sentence")
+    p.add_argument("--graph", action="store_true",
+                   help="lesson 11: add graph search as a third RRF list (needs learn/11_graphrag.py extract)")
+    p.add_argument("--graph-kind", default="entity", choices=["entity", "zero"],
+                   help="entity: LLM-extracted entity graph; zero: kNN graph of chunk embeddings, no LLM")
+    p.add_argument("--graph-hops", type=int, default=1, choices=[0, 1],
+                   help="graph search: 0 = only the question's entities, 1 = also their neighbours")
+    p.add_argument("--graph-weight", type=float, default=1.0, help="RRF weight of the graph list")
     p.add_argument("--fresh-embed", action="store_true",
                    help="embed every chunk again in memory (to time embedding); default reuses Qdrant")
     p.add_argument("--label", default="", help="short name added to the saved file name")
@@ -933,6 +999,10 @@ def parse_args(argv=None):
         if len(args.rrf_weights) != 2:
             p.error("--rrf-weights needs two numbers: dense,sparse")
     args.chapter = args.chapter or None
+    if args.graph and (args.hybrid_backend != "python" or args.search != "hybrid"):
+        p.error("--graph works with the Python hybrid (--hybrid-backend python --search hybrid)")
+    if args.graph and (args.strategy != "C" or args.size != 800 or args.overlap != 100):
+        p.error("--graph needs strategy C 800/100: the graph was extracted from those chunks")
     if args.chapter and args.hybrid_backend != "qdrant":
         p.error("--chapter needs --hybrid-backend qdrant (the filter runs inside the Qdrant query)")
     auto = rag_lib.RERANK_THRESHOLDS.get(args.reranker or "", (None, None))

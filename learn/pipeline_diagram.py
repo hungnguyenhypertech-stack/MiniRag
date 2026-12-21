@@ -1,4 +1,4 @@
-"""Sơ đồ pipeline RAG ở đầu mỗi trang (01 đến 07).
+"""Sơ đồ pipeline RAG ở đầu mỗi trang (01 đến 07, và 11).
 
 Mỗi trang gọi một dòng:   show_pipeline("03")
 Sơ đồ vẽ toàn bộ pipeline, rồi tô màu theo những gì bước đó làm:
@@ -30,7 +30,12 @@ STAGES = {
     "check":    ("CHECK", "kiểm tra trích dẫn"),
     "evaluate": ("EVALUATE", "chấm điểm golden set"),
     "agent":    ("AGENT", "LLM tự điều phối"),
+    "extract":  ("EXTRACT", "LLM: chunk → entity, quan hệ"),
+    "graph":    ("GRAPH", "networkx"),
 }
+
+# Hai khối của bài 11 chỉ được vẽ trên trang dùng chúng, để sơ đồ các trang 01–07 không rối thêm.
+OPTIONAL_STAGES = {"extract", "graph"}
 
 # Các mũi tên: (từ, tới, nhãn)
 EDGES = [
@@ -45,6 +50,9 @@ EDGES = [
     ("rerank", "generate", ""),
     ("generate", "check", ""),
     ("check", "evaluate", ""),
+    ("chunk", "extract", ""),
+    ("extract", "graph", ""),
+    ("graph", "retrieve", ""),
 ]
 
 # Vòng lặp của agent (bước 07): mũi tên hai chiều, nét đứt
@@ -115,6 +123,17 @@ STEPS = {
         "summary": "Thêm AGENT (LangGraph): LLM quyết định có tìm không, chấm chunk, và quay lại "
                    "RETRIEVE hoặc GENERATE khi chưa đạt.",
     },
+    "11": {
+        "nodes": {
+            "load": "same", "chunk": ("same", "C, 800/100"), "embed": "same", "store": "same", "bm25": "same",
+            "extract": ("new", "LLM đọc từng chunk\n→ entity, quan hệ"),
+            "graph": ("new", "networkx\ncộng đồng (Louvain)"),
+            "retrieve": ("changed", "vector + BM25 + graph\ngộp bằng RRF"),
+            "rerank": "same", "generate": "same",
+        },
+        "summary": "Thêm EXTRACT và GRAPH lúc index, rồi đổi RETRIEVE: graph search thành danh sách thứ ba, "
+                   "gộp với vector và BM25 trước khi rerank. Lúc hỏi không gọi thêm LLM nào.",
+    },
 }
 
 # --- 3. Màu cho từng trạng thái ------------------------------------------------------
@@ -153,7 +172,9 @@ def pipeline_dot(step: str) -> str:
 
     # Hàng trên: indexing (chạy một lần). Hàng dưới: truy vấn (mỗi câu hỏi).
     lines.append('  subgraph cluster_index { label="Indexing (chạy một lần)"; fontsize=10; fontcolor="#868e96"; color="#dee2e6"; style=rounded;')
-    for sid in ["load", "chunk", "embed", "store", "bm25"]:
+    for sid in ["load", "chunk", "embed", "store", "bm25", "extract", "graph"]:
+        if sid in OPTIONAL_STAGES and sid not in marks:
+            continue
         lines.append("  " + node(sid))
     lines.append("  }")
     lines.append('  subgraph cluster_query { label="Truy vấn (mỗi câu hỏi)"; fontsize=10; fontcolor="#868e96"; color="#dee2e6"; style=rounded;')
@@ -165,6 +186,8 @@ def pipeline_dot(step: str) -> str:
         return sid == "question" or sid in marks
 
     for a, b, label in EDGES:
+        if (a in OPTIONAL_STAGES and a not in marks) or (b in OPTIONAL_STAGES and b not in marks):
+            continue
         # Mũi tên nối với khối không chạy thì vẽ mờ
         color = "#868e96" if on(a) and on(b) else "#e9ecef"
         lines.append(f'  {a} -> {b} [label="{label}", color="{color}"];')

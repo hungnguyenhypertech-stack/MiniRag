@@ -33,14 +33,18 @@ def first_rank_containing(results, expected: str):
             return rank
     return None
 
-def fuse_with_details(vector_results, bm25_results, rrf_k: int) -> list[dict]:
+def fuse_with_details(vector_results, bm25_results, rrf_k: int, graph_results=None) -> list[dict]:
     """Reciprocal Rank Fusion, giữ lại mọi con số để trang có thể hiển thị.
 
     Chunk có mặt trong danh sách nào thì nhận 1 / (rrf_k + hạng) điểm từ danh sách đó.
     Kết quả giống reciprocal_rank_fusion, chỉ khác là hàm kia chỉ trả về các chunk.
+    graph_results (bài 11, tuỳ chọn) là danh sách thứ ba từ graph search, gộp theo cùng cách.
     """
+    lists = [("vector", vector_results), ("bm25", bm25_results)]
+    if graph_results is not None:
+        lists.append(("graph", graph_results))
     rows = {}  # nội dung chunk -> một dòng gồm các hạng và điểm của nó
-    for method, results in (("vector", vector_results), ("bm25", bm25_results)):
+    for method, results in lists:
         for rank, (doc, score) in enumerate(results, start=1):
             # setdefault: lấy dòng của chunk này, hoặc tạo mới ở lần đầu gặp.
             row = rows.setdefault(doc.page_content, {
@@ -48,11 +52,12 @@ def fuse_with_details(vector_results, bm25_results, rrf_k: int) -> list[dict]:
                 "vector rank": None, "vector score": None, "vector points": 0.0,
                 "bm25 rank": None, "bm25 score": None, "bm25 points": 0.0,
             })
+            row.setdefault(f"{method} points", 0.0)
             row[f"{method} rank"] = rank
             row[f"{method} score"] = score
             row[f"{method} points"] = 1.0 / (rrf_k + rank)
     for row in rows.values():
-        row["rrf"] = row["vector points"] + row["bm25 points"]
+        row["rrf"] = row["vector points"] + row["bm25 points"] + row.get("graph points", 0.0)
     # sorted(..., reverse=True): tổng điểm cao nhất đứng đầu.
     return sorted(rows.values(), key=lambda row: row["rrf"], reverse=True)
 
@@ -147,7 +152,8 @@ def retrieve(question, store, index, reranker, candidates: int, rrf_k: int, k: i
 
 def retrieve_with_threshold(question, store, index, reranker, candidates: int, rrf_k: int, k: int,
                             threshold: float | None = None, floor: float | None = None,
-                            mmr: float | None = None, neighbours: bool = False):
+                            mmr: float | None = None, neighbours: bool = False,
+                            graph=None, graph_hops: int = 1):
     """Giống retrieve(), thêm ngưỡng điểm rerank (apply_rerank_threshold).
 
     Trả về (found, refused). Khi refused là True thì found rỗng: chunk đầu có điểm dưới mức
@@ -157,12 +163,18 @@ def retrieve_with_threshold(question, store, index, reranker, candidates: int, r
     Chiến lược F (parent-child): mỗi chunk con tìm được đổi thành chunk cha, chunk cha trùng
     bị bỏ, rồi mới rerank. Hai bước tuỳ chọn sau rerank (cấp 4.3 trong UPGRADE_PLAN):
     mmr là λ của MMR (None là tắt), neighbours=True ghép thêm chunk liền kề khi chunk bị cắt
-    ngang câu."""
+    ngang câu.
+
+    graph (bài 11, tuỳ chọn) là một minirag.graphrag.GraphIndex. Khi có graph, graph search thành
+    danh sách ứng viên thứ ba, gộp với vector và BM25 bằng RRF TRƯỚC khi rerank: reranker vẫn chấm
+    mọi chunk mà graph kéo vào, nên chunk nhiễu bị loại như mọi chunk khác. graph=None thì không đổi gì."""
     first_k = first_stage_size(index.chunks, candidates)  # F: lấy nhiều chunk con hơn
     bm25_results = index.search_with_scores(question, k=first_k)
     vector_results = store.similarity_search_with_score(question, k=first_k)
+    graph_results = graph.search(question, k=first_k, hops=graph_hops)[0] if graph is not None else None
     # F: chunk con -> chunk cha, bỏ trùng, rồi mới rerank. Chiến lược khác giữ nguyên.
-    fused = fused_units(fuse_with_details(vector_results, bm25_results, rrf_k), index.chunks)[:candidates]
+    fused = fused_units(fuse_with_details(vector_results, bm25_results, rrf_k, graph_results),
+                        index.chunks)[:candidates]
     hybrid_docs = [row["doc"] for row in fused]
     order = cached_reading_order(index) if neighbours else None
     if reranker is None:
